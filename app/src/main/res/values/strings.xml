@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">TraceLedger</string>
+    <string name="accessibility_service_desc">仅在微信与支付宝支付结果、红包及转账完成页本地提取账单要素，不读取聊天或密码内容，全程零上传。</string>
+    <string name="capture_overlay_recorded">已自动记账</string>
+    <string name="capture_overlay_merged">已合并账单</string>
+    <string name="capture_overlay_amount_income">+¥%1$s</string>
+    <string name="capture_overlay_amount_expense">-¥%1$s</string>
+    <string name="capture_overlay_amount_neutral">¥%1$s</string>
+    <string name="capture_overlay_close">关闭</string>
+    <string name="capture_overlay_undo_merge">撤销合并</string>
+    <string name="capture_overlay_undo_record">撤销记账</string>
+    <string name="capture_overlay_undo_success">已撤销</string>
+    <string name="capture_overlay_undo_failed">未能撤销，请在账单中核对</string>
+    <string name="capture_overlay_keep_merge">保留合并</string>
+    <string name="capture_overlay_confirm">确认入账</string>
+    <string name="capture_overlay_default_merchant">自动捕获账单</string>
+    <string name="capture_overlay_default_account">默认账户</string>
+</resources>

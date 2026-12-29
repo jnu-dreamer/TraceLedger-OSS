@@ -1,0 +1,27 @@
+{
+  "name": "traceledger-panel",
+  "version": "1.4.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vue-tsc --noEmit && vite build",
+    "test": "node --experimental-strip-types --test tests/*.test.mjs",
+    "e2e": "node tests/browser.mjs",
+    "demo": "node demo/build.mjs"
+  },
+  "dependencies": {
+    "echarts": "^6.0.0",
+    "lossless-json": "^4.2.0",
+    "lucide-vue-next": "0.545.0",
+    "qrcode-generator": "2.0.4",
+    "vue": "^3.5.18"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.0.1",
+    "jsqr": "1.4.0",
+    "playwright-core": "^1.55.0",
+    "typescript": "~5.9.2",
+    "vite": "^7.1.0",
+    "vue-tsc": "^3.0.5"
+  }
+}

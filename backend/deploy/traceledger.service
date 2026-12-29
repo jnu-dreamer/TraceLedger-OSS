@@ -1,0 +1,32 @@
+[Unit]
+Description=TraceLedger private ledger backup service
+After=network.target
+
+[Service]
+Type=simple
+User=traceledger
+Group=traceledger
+WorkingDirectory=/opt/traceledger/current
+Environment=PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=-/etc/traceledger/service.env
+ExecStart=/opt/traceledger/current/.venv/bin/python -m uvicorn ledger:create_app --factory --host 127.0.0.1 --port 18741 --no-access-log --no-proxy-headers --limit-concurrency 12
+StateDirectory=traceledger
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+MemoryMax=384M
+CPUQuota=65%
+Restart=on-failure
+RestartSec=8s
+
+[Install]
+WantedBy=multi-user.target

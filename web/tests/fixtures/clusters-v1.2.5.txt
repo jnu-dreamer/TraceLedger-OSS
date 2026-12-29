@@ -1,0 +1,28 @@
+// Archived comparison kernel from TraceLedger v1.2.5.
+export function clusters(values:bigint[]) {
+  const prices=values.filter(v=>v>0n).sort((a,b)=>a<b?-1:a>b?1:0)
+  const n=prices.length, unique=[...new Set(prices)]
+  if(n<9 || unique.length<2) return null
+  const k=Math.min(3,unique.length)
+  let centers=Array.from({length:k},(_,i)=>unique[Math.floor((2*i+1)*unique.length/(2*k))])
+  function assign(){
+    const groups:bigint[][]=centers.map(()=>[])
+    for (const p of prices){
+      const d=centers.map(x=>x>p?x-p:p-x)
+      let closest=0
+      for(let i=1;i<k;i++) if(d[i]<d[closest]) closest=i
+      groups[closest].push(p)
+    }
+    return groups
+  }
+  const median=(g:bigint[])=>g[Math.floor((g.length-1)/2)]
+  for(let i=0;i<24;i++){
+    const next=assign().map(median)
+    if(next.every((v,j)=>v===centers[j])) break
+    centers=next
+  }
+  const q3=prices[Math.floor(n*3/4)], iqr=q3-prices[Math.floor(n/4)]
+  const limit=q3+3n*iqr/2n
+  return {limit,count:n,unusual:prices.filter(x=>x>limit).length,
+    bands:assign().map(g=>({count:g.length,median:median(g),min:g[0],max:g[g.length-1]}))}
+}

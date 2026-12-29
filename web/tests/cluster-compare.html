@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-SCRIPT_HASH'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>单笔消费分布 · 智溯记账</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--ink:#162945;--muted:#566a7d;--teal:#08786d;--line:#dfe6eb;--paper:#fff;--blue:#4371c3}
+body{margin:0;background:#f3f6f8;color:var(--ink);font:15px/1.55 "Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;font-variant-numeric:tabular-nums}
+main,header>div{width:min(1140px,94vw);margin:auto}
+header{background:#13283e;color:white}
+header>div,.section-title,.key,.heading,.pair,.details-row,.summary,.chips{display:flex;align-items:center;gap:10px}
+header>div{height:56px;justify-content:space-between}
+header b{letter-spacing:.04em;font-size:16px}header span{font-size:13px;color:#c3d6df}
+h1,h2,p{margin:0}h1{font-size:30px;line-height:1.24;letter-spacing:-.02em}h2{font-size:19px}
+.section-title{justify-content:space-between;padding:30px 0 19px;flex-wrap:wrap}
+.key{font-size:13px;color:var(--muted);gap:18px}
+.key span,.key span:before{display:inline-flex;align-items:center}
+.key span:before{content:"";width:16px;height:8px;border-radius:2px;background:var(--blue);margin-right:6px}
+.key span+span:before{background:var(--teal)}
+.box,article{background:var(--paper);border-radius:15px;border:1px solid var(--line);padding:20px 22px}
+.chips{flex-wrap:wrap;gap:8px}
+button,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border-radius:9px;border:1px solid var(--line);padding:8px 14px;background:white;font-weight:600;font-size:14px}
+button:hover{background:#eff6f7}button:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #77b7f2;outline-offset:3px}
+button[aria-pressed=true],#apply{background:var(--teal);border-color:var(--teal);color:#fff}
+#change{margin-left:auto;color:var(--teal)}
+#editor{margin:16px 0 8px}
+#editor label{display:block;color:var(--muted);font-size:14px}
+textarea{display:block;border:1px solid #8aa5ba;border-radius:9px;padding:9px;width:100%;background:white;margin:7px 0;resize:vertical}
+#error{font-size:14px;color:#a03121;margin-left:10px}
+.summary{margin-top:18px;flex-wrap:wrap;gap:12px 30px;border-top:1px solid var(--line);padding-top:16px}
+.summary span{display:block;color:var(--muted);font-size:13px}
+.summary strong{display:block;font-size:24px;font-weight:650;letter-spacing:-.02em}
+#finding{flex:1;min-width:min(100%,240px);padding:4px 0 4px 20px;border-left:3px solid #89ccc3;line-height:1.75}
+#results{margin:16px 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.heading,.details-row{justify-content:space-between}
+.heading{padding-bottom:14px}
+.heading span{color:var(--muted);font-size:14px}
+.current{border-color:#93c9c1}
+.current h2{color:var(--teal)}
+.kpis{display:grid;grid-template-columns:1fr 1fr 1.35fr;background:#f0f4f8;border-radius:10px;padding:12px 14px}
+.current .kpis{background:#ebf7f5}
+.kpis small,small,.caption,.empty,footer{color:var(--muted);font-size:13px}
+.kpis b{display:block;font-size:18px}
+.band{margin-top:17px}
+.details-row b{font-size:16px}
+details{border-top:1px solid var(--line);margin-top:18px;padding-top:11px}
+summary{font-size:14px;cursor:pointer;color:var(--ink);width:fit-content}
+details p{margin:9px 0 0;font-size:14px;line-height:1.7;overflow-wrap:anywhere}
+.empty{padding:26px 0}
+.pair{margin-top:5px;gap:10px}
+.track{flex:1;height:10px;border-radius:3px;overflow:hidden;background:#eef2f6}
+.fill{height:100%;border-radius:3px;background:var(--blue);min-width:1px}
+.spent .fill{background:var(--teal)}
+.pair>span{width:132px;text-align:right;font-size:13px;color:#38506e}
+.spent>span{color:#0c685e}
+.caption{margin-top:12px}
+footer{padding:0 4px 32px;line-height:1.85}footer b{color:#354b63}
+@media(max-width:850px){
+#results{grid-template-columns:1fr}.current{order:-1}
+#change{margin-left:0}
+.section-title{padding:20px 0 13px}
+#finding{flex-basis:100%}
+}
+@media(max-width:550px){
+h1{font-size:25px}.box,article{padding:15px 13px}header span{font-size:11px}
+button{padding:8px 10px;font-size:13px}.chips{gap:6px}.summary{gap:12px 20px}
+.summary strong{font-size:20px}#finding{padding-left:12px;font-size:14px}
+.pair>span{width:117px;font-size:12px}.kpis{padding:10px 8px}
+.details-row{flex-wrap:wrap;gap:3px}.details-row b{font-size:15px}
+.kpis b{font-size:16px;overflow-wrap:anywhere}.kpis small{font-size:12px}
+}
+</style>
+</head>
+<body>
+<header><div><b>智溯记账</b><span>离线对照 · 仅在当前页面计算</span></div></header>
+<main>
+  <div class="section-title"><h1>单笔消费分布</h1><div class="key"><span>笔数占比</span><span>支出金额占比</span></div></div>
+  <section class="box" aria-label="选择样本">
+    <div class="chips" id="choices"><button id="change" aria-controls="editor" aria-expanded="false">修改金额</button></div>
+    <div id="editor" hidden>
+      <label for="amounts">每笔支出以元为单位，用空格、逗号或换行分隔，勿加千位分隔符。最多 2,000 笔。</label>
+      <textarea rows="3" id="amounts" autocomplete="off" spellcheck="false"></textarea>
+      <button id="apply">重新计算</button><span id="error" role="alert"></span>
+    </div>
+    <div class="summary" aria-live="polite">
+      <div><span>消费笔数</span><strong id="n"></strong></div>
+      <div><span>支出总额</span><strong id="sum"></strong></div>
+      <p id="finding"></p>
+    </div>
+  </section>
+  <section id="results" aria-label="两版分组对照"></section>
+  <footer>
+    <b>读图方法</b>　每行上方是中位数与实际价格范围。蓝条长表示次数多，绿条长表示花费多。展开各档可核对每一笔金额。<br>
+    <b>判断条件</b>　至少 9 笔正支出且有两种金额才分组。新版合并中位数相差不超过低档 10% 的相邻组。偏高提示需同时超过上四分位数的 110% 和上四分位数加 1.5 倍四分位距。<br>
+    <b>数据范围</b>　演示账本使用模拟交易。页面不上传金额，也不写入账本。百分比独立取整，偏高提示只用于核对。
+  </footer>
+</main>
+<script>
+'use strict'
+/* algorithms */
+const $=id=>document.getElementById(id)
+const examples=[
+  ['偶发大额',[...Array.from({length:11},(_,i)=>1000+10*i),26000]],
+  ['安卓演示账本',[1850,1600,250,300,400,550,700,1250,2450,3050,18900]],
+  ['价格接近',Array.from({length:15},(_,i)=>1000+i)],
+  ['三档消费',[100,110,120,1000,1010,1020,5000,5100,5200]],
+  ['小额居多',[...Array.from({length:25},(_,i)=>388+i),...Array.from({length:8},(_,i)=>1796+i),7000]],
+  ['只差一分',[...Array(19).fill(1000),1001]],
+  ['不足九笔',[400,1200,380,2800,300,1050,750,810]]
+]
+function money(v){
+  return String(v/100n)+'.'+String(v%100n).padStart(2,'0')
+}
+const sum=values=>values.reduce((a,b)=>a+b,0n)
+const fraction=(n,d)=>Number((BigInt(n)*1000n+BigInt(d)/2n)/BigInt(d))/10
+const pct=n=>n?n+'%':'不足 0.1%'
+function add(parent,tag,value,cls){
+  const el=document.createElement(tag)
+  if(value!==undefined)el.textContent=value
+  if(cls)el.className=cls
+  parent.append(el)
+  return el
+}
+function paint(version,data,result,modern){
+  const card=add($('results'),'article',undefined,modern?'current':'')
+  const title=add(card,'div',undefined,'heading')
+  add(title,'h2',modern?'新版分组':'原版分组')
+  add(title,'span',version)
+  if(!result){
+    add(card,'p',data.length<9?'还需 '+(9-data.length)+' 笔支出才能计算。':'所有金额相同，无需再分组。','empty')
+    return
+  }
+  const kpis=add(card,'div',undefined,'kpis')
+  for(const [label,value] of [['消费组数',result.bands.length+' 组'],['偏高支出',result.unusual+' 笔'],['偏高阈值','¥'+money(result.limit)]]){
+    const k=add(kpis,'div')
+    add(k,'small',label);add(k,'b',value)
+  }
+  let loss=0n
+  const checklist=[]
+  for(const b of result.bands){
+    const items=data.filter(p=>p>=b.min&&p<=b.max)
+    const paid=sum(items)
+    const median=money(b.median)
+    const group=add(card,'div',undefined,'band')
+    const top=add(group,'div',undefined,'details-row')
+    add(top,'b','中位数 ¥'+median)
+    add(top,'small',b.min===b.max?'单一金额':'¥'+money(b.min)+' – '+money(b.max))
+    for(const [desc,amount,style] of [[b.count+' 笔',fraction(b.count,data.length),''],['¥'+money(paid),fraction(paid,sum(data)),'spent']]){
+      const line=add(group,'div',undefined,'pair '+style)
+      const track=add(line,'div',undefined,'track')
+      add(track,'div',undefined,'fill').style.width=amount+'%'
+      add(line,'span',desc+' · '+pct(amount))
+    }
+    for(const p of items)loss+=p>b.median?p-b.median:b.median-p
+    checklist.push('¥'+median+' 组　'+items.map(money).join('、'))
+  }
+  const details=add(card,'details')
+  add(details,'summary','逐笔核对 · 组内绝对偏差合计 ¥'+money(loss))
+  for(const row of checklist)add(details,'p',row)
+  add(details,'p','绝对偏差是每笔金额与该组中位数的距离之和。数值越小，组内金额越接近。多分几档也可能缩小偏差。','caption')
+}
+function render(amounts,selected=-1){
+  const data=amounts.map(BigInt).sort((a,b)=>a<b?-1:a>b?1:0)
+  const before=previousBands(data),after=currentBands(data)
+  $('n').textContent=data.length+' 笔'
+  $('sum').textContent='¥'+money(sum(data))
+  $('results').replaceChildren()
+  paint('v1.2.5',data,before,false)
+  paint('CURRENT_RELEASE',data,after,true)
+  const top=after?.bands.at(-1)
+  if(!top)$('finding').textContent='当前样本不足以解释消费层次，保留原始金额即可。'
+  else if(after.bands.length===1)$('finding').textContent='单笔价位集中，新版合并为一档。'+(before.unusual>after.unusual?'偏高提示从 '+before.unusual+' 笔减少到 '+after.unusual+' 笔。':'可以从次数和合计金额判断这类消费是否值得关注。')
+  else{
+    const spend=sum(data.filter(p=>p>=top.min))
+    $('finding').textContent='最高一档有 '+top.count+' 笔，约占消费次数的 '+pct(fraction(top.count,data.length))+'，合计 ¥'+money(spend)+'，占总支出的 '+pct(fraction(spend,sum(data)))+'。'
+  }
+  $('amounts').value=amounts.map(v=>money(BigInt(v))).join('  ')
+  $('error').textContent=''
+  Array.from(document.querySelectorAll('#choices [aria-pressed]')).forEach((b,i)=>b.setAttribute('aria-pressed',String(i===selected)))
+}
+examples.forEach(([label,values],i)=>{
+  const button=document.createElement('button')
+  button.textContent=label
+  button.setAttribute('aria-pressed','false')
+  button.onclick=()=>render(values,i)
+  $('choices').insertBefore(button,$('change'))
+})
+$('change').onclick=()=>{
+  $('editor').hidden=!$('editor').hidden
+  $('change').setAttribute('aria-expanded',String(!$('editor').hidden))
+  $('change').textContent=$('editor').hidden?'修改金额':'收起输入'
+  if(!$('editor').hidden)$('amounts').focus()
+}
+$('apply').onclick=()=>{
+  const tokens=$('amounts').value.trim().split(/[\s,，、;；]+/)
+  if(tokens.length>2000){$('error').textContent='最多输入 2,000 笔。';return}
+  const values=[]
+  for(const token of tokens){
+    if(!/^\d{1,9}(?:\.\d{1,2})?$/.test(token)){
+      $('error').textContent='请输入正金额，最多两位小数，数字中间不要加千位分隔符。'
+      return
+    }
+    const [yuan,cents='']=token.split('.')
+    const value=BigInt(yuan)*100n+BigInt(cents.padEnd(2,'0'))
+    if(value<=0n){$('error').textContent='本页只计算大于零的支出。';return}
+    values.push(value)
+  }
+  render(values)
+}
+render(examples[0][1],0)
+</script>
+</body>
+</html>

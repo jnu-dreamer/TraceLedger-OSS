@@ -1,0 +1,52 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { useRefresh } from '../src/refresh.ts'
+
+test('操作完成后的刷新优先于未返回的旧列表，旧响应不能结束新刷新',()=>{
+  const state=useRefresh()
+  const before=state.begin('full')
+  assert.equal(state.begin('full'),undefined)
+  const after=state.begin('changed')
+  assert.ok(after)
+  assert.equal(before.current(),false)
+  before.finish('连接中断')
+  assert.equal(state.refreshing.value,true)
+  assert.equal(state.offline.value,'')
+  after.finish()
+  assert.equal(state.refreshing.value,false)
+  assert.ok(state.updated.value>0)
+})
+
+test('迟到的指标、已退出会话的刷新不会覆盖当前页面数据和错误提示',()=>{
+  const state=useRefresh()
+  const metrics=state.begin('metrics')
+  const full=state.begin('full')
+  full.finish('列表加载失败')
+  metrics.finish()
+  assert.equal(state.offline.value,'列表加载失败')
+  assert.equal(state.updated.value,0)
+  assert.equal(state.begin('metrics'),undefined)
+  const previous=state.begin('full')
+  state.reset()
+  const next=state.begin('full')
+  previous.finish('会话已结束')
+  assert.equal(state.refreshing.value,true)
+  assert.equal(state.offline.value,'')
+  next.finish()
+  assert.equal(state.refreshing.value,false)
+})
+
+test('后台轮询不触发按钮闪动，用户手动刷新可以立即接管',()=>{
+  const state=useRefresh()
+  const poll=state.begin('poll')
+  assert.equal(state.refreshing.value,false)
+  assert.equal(state.begin('poll'),undefined)
+  const manual=state.begin('full')
+  assert.equal(state.refreshing.value,true)
+  assert.equal(poll.signal.aborted,true)
+  poll.finish('旧错误')
+  assert.equal(state.offline.value,'')
+  assert.equal(state.begin('poll'),undefined)
+  manual.finish()
+  assert.equal(state.refreshing.value,false)
+})

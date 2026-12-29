@@ -1,0 +1,86 @@
+/* 管理工作区独立主题，账本、登录表单沿用原样式。 */
+.layout.management{
+  --bg:#f5f7f8;--ink:#172827;--sub:#435456;--muted:#667579;--line:#e0e6e6;--tint:#f4f7f7;
+  --accent:#0c8a76;--strong:#067564;--accentSoft:#e0f5ef;--blue:#487dda;--violet:#8270cf;
+  --rail:var(--surface);--shadow:0 2px 4px #11272303,0 1px 1px #11272304;
+  --gap:18px;
+  color:var(--ink);background:var(--bg);
+}
+:root[data-theme=dark] .layout.management{
+  --bg:#0e161b;--surface:#152126;--ink:#ecf4f3;--sub:#bccacb;--muted:#93a8ab;--line:#293b41;--tint:#1c2c31;
+  --accent:#34c5a8;--strong:#5cdcc3;--accentSoft:#163d39;--blue:#79aaff;--violet:#b2a1ff;--rail:#121e23;--shadow:none
+}
+.management .card{border-radius:14px}
+.management .controls button,.management .controls select,.management .managed .tools select,.management .managed .pages select{border-radius:9px}
+.management :is(select,.secondary,.primary,.danger){transition:background-color .16s,color .16s,box-shadow .16s,border-color .16s,transform .14s}
+.management .secondary:hover,.management select:hover{border-color:color-mix(in srgb,var(--accent) 50%,var(--line));background:var(--surface);color:var(--strong)}
+.management .primary,.management .controls button[aria-label="立即刷新"]{background:#087764;color:white;border-color:#087764}
+.management .primary:hover,.management .controls button[aria-label="立即刷新"]:hover{background:#056658;box-shadow:0 2px 6px #03554520}
+.management input:focus-visible,.management select:focus-visible{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accentSoft)}
+.management button:focus-visible{outline:2px solid var(--accent)}
+.management .heading h1{font-weight:680;font-size:25px;letter-spacing:-.6px}
+.management .heading span{font-variant-numeric:tabular-nums}
+.management .body{padding-block:22px 16px}
+.management .heading>div:first-child{gap:14px}
+.management h2{font-size:16px;font-weight:650;letter-spacing:-.2px}
+.management .workspace>header{gap:14px;height:64px}
+.management .crumb{font-size:13px;color:var(--sub);margin-right:auto}
+.management .crumb svg{width:13px}
+.management header .right{margin-left:0;gap:13px}
+.management header .online{margin-right:5px}
+.management .who{color:var(--ink);padding-left:15px;font-weight:550}
+.management .who i{border-radius:11px;font-weight:600}
+:root[data-theme=dark] .management .who i{background:#143835;color:#a1f4dc}
+.management header>.right button:not(.who):hover,.management header>button:first-child:hover{background:var(--accentSoft)}
+.management aside{border-right:1px solid var(--line);color:var(--sub)}
+.management aside .logo{height:64px;border-bottom:1px solid var(--line)}
+.management .wordmark{color:var(--ink);font-size:18px;letter-spacing:0}
+/* 收据和人民币符号的留白透出导航底色，浅色下只加深图形。 */
+.management aside .logo img{height:33px;width:33px}
+:root:not([data-theme=dark]) .management aside .logo img{filter:brightness(.62) saturate(1.3)}
+.management nav{padding:4px 14px}
+.management nav small{font-size:11px;letter-spacing:.07em;color:var(--muted);margin:23px 12px 9px;font-weight:500}
+.management aside button{font-size:14px;gap:12px;padding:0 12px;color:var(--sub);height:41px;margin:3px 0}
+.management aside button svg{width:18px;height:18px}
+.management aside button:hover{background:var(--tint);color:var(--ink)}
+.management nav button.active{background:var(--accentSoft);color:var(--strong);box-shadow:none;font-weight:650}
+.management nav button.active svg{stroke-width:2}
+.management .railfoot{margin: auto 14px 14px;padding-top:20px}
+.management .lock{padding:16px 12px;color:var(--ink);border-top:1px solid var(--line)}
+.management .lock small{color:var(--muted);margin-top:2px}
+.management .lock svg{color:var(--strong)}
+.management .foot{color:var(--muted);font-size:11px}
+.management dialog{border-radius:16px;box-shadow:0 18px 60px #041d283b}
+.management dialog[open]{animation:appear .16s ease-out}
+.management dialog::backdrop{background:#0b212a54;backdrop-filter:blur(2px)}
+.management dialog button[aria-label="关闭"]:hover{background:var(--tint);color:var(--ink)}
+.management .toast{color:var(--ink)}
+@keyframes appear{from{opacity:.65;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+@media(min-width:1201px){.layout.management:not(.compact){--side:222px}}
+@media(min-width:900px){
+  .management.compact aside button{padding:0}
+  .management.compact .lock{padding-inline:0}
+}
+@media(max-width:1200px){.layout.management{--gap:15px}}
+@media(max-width:899px){
+  .management:not(.mobile) aside{visibility:hidden;transition:visibility 0s .2s,transform .2s}
+  .management.mobile aside{box-shadow:8px 0 32px #07292c16}
+  body:has(.management.mobile){overflow:hidden}
+}
+@media(max-width:740px){
+  .layout.management{--gap:13px}
+  .management .body{padding-block:15px}
+  .management .heading h1{font-size:21px}
+  .management .workspace>header{height:56px}
+  .management header .right{gap:6px}
+  .management header .who{padding-left:9px}
+  .management aside .logo{height:56px}
+}
+@media(max-width:570px){
+  .management .workspace>header>.right{margin-left:auto}
+  .management .workspace>header{gap:8px}
+}
+@media(max-width:365px){
+  .management .controls{gap:5px}
+  .management .controls .secondary{padding-inline:8px;gap:4px}
+}

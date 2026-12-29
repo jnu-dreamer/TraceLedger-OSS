@@ -1,0 +1,60 @@
+# Gradle / Android Build
+.gradle/
+build/
+app/build/
+*/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local environment & signing secrets (NEVER commit)
+local.properties
+*.keystore
+*.jks
+google-services.json
+.env
+*.secret
+server.json
+cloud-qa.json
+邀请码.txt
+.kotlin/
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+
+# OS & Temp
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+*.apk
+*.aab
+
+# Local deployment config and generated user data
+.env.*
+*.env
+*.p12
+*.pfx
+*.der
+*.pem
+*.crt
+*.key
+*.db
+*.db-*
+*.sqlite*
+*.tlserver
+*.idsig
+panel-config.json
+server-*.json
+.traceledger*
+.panel-*.json
+*.csv
+*.xlsx
+*.docx
+*.mp4
+__pycache__/
+.venv/

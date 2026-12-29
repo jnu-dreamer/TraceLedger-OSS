@@ -1,0 +1,166 @@
+import assert from 'node:assert/strict'
+import {test} from 'node:test'
+import {readFileSync} from 'node:fs'
+import {chromium} from 'playwright-core'
+import {randomBytes} from 'node:crypto'
+import {sample} from '../demo/sample.mjs'
+
+test('管理工作区的快捷跳转、趋势快照、资源详情和键盘操作',{timeout:90000},async t=>{
+  const origin='https://ops.test',root=process.env.TL_ADMIN_STATIC||'../backend/static'
+  const now=Math.floor(Date.now()/1000)
+  const {state,metrics}=sample(now)
+  const browser=await chromium.launch({headless:true,executablePath:process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe'})
+  t.after(()=>browser.close())
+  const page=await browser.newPage({offline:true,serviceWorkers:'block',locale:'zh-CN',viewport:{width:1440,height:960}})
+  page.setDefaultTimeout(4000)
+  const faults=[]
+  page.on('pageerror',e=>faults.push(e.message))
+  await page.route('**/*',r=>{
+    const {origin:host,pathname:p}=new URL(r.request().url())
+    if(host===origin){
+      if(p==='/')return r.fulfill({contentType:'text/html',body:readFileSync(root+'/index.html')})
+      if(/^\/assets\/[a-z0-9_-]+\.(css|js)$/i.test(p))return r.fulfill({
+        contentType:p.endsWith('js')?'text/javascript':'text/css',body:readFileSync(root+p)})
+      if(p==='/panel/login')return r.fulfill({json:{token:randomBytes(32).toString('hex'),expires:now+1800}})
+      if(p==='/panel/state')return r.fulfill({json:state})
+      if(p==='/panel/metrics')return r.fulfill({json:metrics})
+    }
+    faults.push(p);return r.abort()
+  })
+  const button=name=>page.getByRole('button',{name,exact:true}).first()
+  const click=name=>button(name).click()
+  const dialog=page.getByRole('dialog')
+  const shot=async n=>{
+    await page.waitForTimeout(280)
+    await page.screenshot({path:'../backend/build/qa/'+n+'134.png',animations:'disabled'})
+  }
+  await page.goto(origin+'/?admin')
+  await page.getByLabel('管理员密码',{exact:true}).fill(randomBytes(18).toString('hex'))
+  await click('进入控制台')
+  await page.locator('.chart svg').waitFor()
+  await page.getByLabel('自动刷新').selectOption('0')
+  const checkBrand=async night=>{
+    const logo=page.locator('aside .logo')
+    const style=await logo.locator('img').evaluate(img=>{
+      const css=getComputedStyle(img)
+      return {bg:css.backgroundColor,padding:css.padding,filter:css.filter,loaded:img.naturalWidth>0}
+    })
+    assert.ok(style.loaded)
+    assert.equal(style.bg,'rgba(0, 0, 0, 0)','票据图标应透明透出导航栏底色')
+    assert.equal(style.padding,'0px','不为旧底框保留内边距')
+    assert.equal(style.filter==='none',night,'浅色增强图标对比，深色使用原色')
+  }
+  const palette=async night=>{
+    await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true)))))
+    const colors=await page.locator('.telemetry').evaluate(el=>{
+      const css=(node,pseudo)=>getComputedStyle(node,pseudo)
+      const keys=[...el.querySelectorAll('.figures span')].map(s=>css(s,'::before').backgroundColor)
+      const strokes=[...el.querySelectorAll('.chart svg path')].map(path=>css(path).stroke)
+      return {bg:css(el).backgroundColor,resource:css(document.querySelector('.resources')).backgroundColor,
+        label:css(el.querySelector('.chart svg text')).fill,keys,matched:keys.every(c=>strokes.includes(c))}
+    })
+    if(!night)assert.equal(colors.bg,colors.resource,'浅色趋势卡应与资源卡同底色')
+    else assert.ok(Number(colors.bg.match(/\d+/)[0])<60,'深色图表保持暗底')
+    assert.ok(colors.matched,'图例应与数据线同步换色')
+    return colors
+  }
+  const light=await palette(false)
+  await checkBrand(false)
+  await page.locator('aside .logo').screenshot({path:'../backend/build/qa/logoLight134.png'})
+  await shot('home')
+  await click('网络流量')
+  await click('暂停趋势更新')
+  const geometry=await page.locator('.telemetry').boundingBox()
+  await click('切换主题')
+  const dark=await palette(true)
+  await checkBrand(true)
+  await page.locator('aside .logo').screenshot({path:'../backend/build/qa/logoDark134.png'})
+  assert.notEqual(light.label,dark.label)
+  assert.notDeepEqual(light.keys,dark.keys)
+  await click('切换主题')
+  assert.deepEqual(await palette(false),light)
+  assert.deepEqual(await page.locator('.telemetry').boundingBox(),geometry)
+  assert.equal(await button('网络流量').getAttribute('aria-pressed'),'true')
+  await click('继续趋势更新')
+  await shot('network')
+  await click('账本接口')
+  const strip=page.getByRole('slider')
+  await strip.focus()
+  await strip.press('Home')
+  assert.match(await strip.getAttribute('aria-valuetext'),/9 次请求/)
+  await strip.press('ArrowRight')
+  assert.match(await strip.getAttribute('aria-valuetext'),/14 次请求/)
+  await strip.press('Escape')
+  assert.match(await strip.getAttribute('aria-valuetext'),/656 次请求/)
+  await strip.hover({position:{x:(await strip.boundingBox()).width*17.5/30,y:16}})
+  assert.match(await strip.getAttribute('aria-valuetext'),/2 次服务错误/)
+  await shot('interval')
+  await click('暂停趋势更新')
+  const before=await page.locator('.figures').innerText()
+  metrics.api.requests+=10
+  metrics.apiTimeline.at(-1).requests+=10
+  await click('立即刷新')
+  await page.locator('.responses').getByText(String(metrics.api.requests),{exact:true}).waitFor()
+  assert.equal(await page.locator('.figures').innerText(),before)
+  await click('继续趋势更新')
+  assert.notEqual(await page.locator('.figures').innerText(),before)
+  await click('放大趋势图')
+  await dialog.getByRole('button',{name:'网络流量'}).click()
+  await dialog.getByRole('button',{name:'10 分钟'}).click()
+  await palette(false)
+  await shot('zoom')
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({state:'detached'})
+  assert.equal(await button('10 分钟').getAttribute('aria-pressed'),'true')
+  await click('账本接口')
+  await page.locator('.log-list button').first().click()
+  await dialog.getByText('demo_04',{exact:true}).waitFor()
+  await shot('event')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Control+k')
+  const query=dialog.getByRole('combobox')
+  await query.fill('会话')
+  await query.dispatchEvent('keydown',{key:'Enter',isComposing:true})
+  assert.equal(await dialog.isVisible(),true)
+  await page.keyboard.press('Enter')
+  await page.getByRole('heading',{name:'设备会话',exact:true}).waitFor()
+  await page.keyboard.press('Control+k')
+  await dialog.getByRole('combobox').waitFor()
+  await shot('jump')
+  await dialog.getByRole('combobox').fill('用户')
+  await page.keyboard.press('Enter')
+  await page.getByRole('heading',{name:'用户管理',exact:true}).waitFor()
+  await shot('users')
+  await click('系统概览')
+  await page.locator('.chart svg').waitFor()
+  await click('切换主题')
+  await shot('dark')
+  await click('切换主题')
+  for(const width of [1920,1366,1024,900,820,760,390,360,320]){
+    await page.setViewportSize({width,height:width>820?900:844})
+    await page.waitForTimeout(290)
+    if(width===390)await shot('phone')
+    if(width===1366)await shot('laptop')
+    for(const action of ['账本接口','响应耗时','网络流量']){
+      await click(action)
+      const bad=await page.locator('.layout,.heading,.view-tabs,.kpi button,.resources,.telemetry,.legend,.dial,.figures,.switcher').evaluateAll(a=>a.filter(v=>v.scrollWidth-v.clientWidth>1).map(v=>v.className))
+      assert.deepEqual(bad,[],width+' '+action)
+    }
+    await click('账本接口')
+    await page.evaluate(()=>scrollTo(0,0))
+  }
+  await page.setViewportSize({width:390,height:844})
+  await page.waitForTimeout(250)
+  await click('放大趋势图')
+  await dialog.getByRole('button',{name:'网络流量'}).click()
+  await palette(false)
+  await shot('phoneZoom')
+  await page.keyboard.press('Escape')
+  await page.evaluate(()=>scrollTo(0,0))
+  await click('折叠导航')
+  await shot('mobileMenu')
+  await checkBrand(false)
+  await page.keyboard.press('Escape')
+  await page.locator('.scrim').waitFor({state:'detached'})
+  assert.deepEqual(faults,[])
+})

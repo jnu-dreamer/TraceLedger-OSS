@@ -1,0 +1,9 @@
+static/
+__pycache__/
+*.db*
+*.pem
+*.key
+*.crt
+*.env
+*.tlserver
+.venv/
