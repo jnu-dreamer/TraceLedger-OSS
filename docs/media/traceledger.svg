@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="370" viewBox="0 0 1280 370" role="img" aria-labelledby="title desc">
+<title id="title">智溯记账 · TraceLedger</title>
+<desc id="desc">本地优先的个人账本。支付通知、银行短信和账单文件共同核对一笔消费。</desc>
+<defs>
+ <linearGradient id="bg" x2=".96" y2=".25"><stop stop-color="#071825"/><stop offset="1" stop-color="#0a3438"/></linearGradient>
+ <radialGradient id="light"><stop stop-color="#136c62"/><stop offset="1" stop-color="#0f423e" stop-opacity="0"/></radialGradient>
+ <pattern id="dots" width="26" height="26" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1.1" fill="#7de4ca" opacity=".21"/></pattern>
+ <g id="logo">
+  <path fill="#39DCB0" fill-rule="evenodd" d="
+    M5 10a8 8 0 0 1 8-8h18a5 5 0 0 1 3.54 1.46l7 7A5 5 0 0 1 43 14v28
+    c0 2.15-2.37 3.45-4.18 2.29l-4.26-2.75a2 2 0 0 0-2.12 0l-6.84 4.35
+    a3 3 0 0 1-3.2 0l-6.84-4.35a2 2 0 0 0-2.12 0l-4.26 2.75C7.37 45.45 5 44.15 5 42Z
+    M13.9 13h4.15q.65 0 1.03.55L24 20.8l4.92-7.25q.38-.55 1.03-.55h4.15
+    q1.15 0 .49.95L28.36 22H32a1 1 0 0 1 1 1v1.4a1 1 0 0 1-1 1h-5.7V28H32
+    a1 1 0 0 1 1 1v1.4a1 1 0 0 1-1 1h-5.7V35a1 1 0 0 1-1 1h-2.6a1 1 0 0 1-1-1v-3.6H16
+    a1 1 0 0 1-1-1V29a1 1 0 0 1 1-1h5.7v-2.6H16a1 1 0 0 1-1-1V23a1 1 0 0 1 1-1h3.64l-6.23-8.05q-.66-.95.49-.95Z"/>
+  <path fill="#079C83" d="M31 2a5 5 0 0 1 3.54 1.46l7 7A5 5 0 0 1 43 14v-2H35a4 4 0 0 1-4-4Z"/>
+</g>
+ <style>text{font-family:Inter,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif} .cn{font-weight:600} .mono{font-family:Consolas,"Liberation Mono",monospace}</style>
+</defs>
+<rect width="1280" height="370" fill="url(#bg)"/>
+<ellipse cx="1005" cy="215" rx="499" ry="480" fill="url(#light)"/>
+<rect x="657" width="623" height="370" fill="url(#dots)"/>
+<g transform="translate(66 50)">
+ <use href="#logo" transform="scale(.84)"/>
+ <text x="53" y="30" font-size="25" class="cn" fill="#dcfff6" letter-spacing="3">智溯记账</text>
+ <text x="-3" y="129" font-size="84" font-weight="720" letter-spacing="-3.7" fill="#f9fffd">TraceLedger</text>
+ <text x="1" y="188" font-size="27" letter-spacing="1" fill="#bbdcde">记一笔收支，查清每条来源。</text>
+ <path d="M2 252h35" stroke="#3adcb0" stroke-width="4"/>
+ <text class="mono" x="56" y="258" font-size="17" fill="#72e7cc" letter-spacing="1.3">ANDROID    /    WEB    /    SELF-HOSTED</text>
+</g>
+<g fill="none" stroke="#55bfab" stroke-width="2">
+ <path d="M769 105 C850 105 815 183 886 183M784 183 H886M769 261 C850 261 815 183 886 183" stroke-dasharray="5 6"/>
+ <circle cx="853" cy="183" r="5" stroke="#68f3cd" fill="#68f3cd"/>
+</g>
+<g stroke="#398078" fill="#103c40">
+ <rect x="618" y="78" width="154" height="54" rx="14"/>
+ <rect x="634" y="156" width="154" height="54" rx="14"/>
+ <rect x="618" y="234" width="154" height="54" rx="14"/>
+</g>
+<g fill="none" stroke="#67e5c0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+ <path d="M640 109h21l-3 -4v-4a7.5 7.5 0 0 0 -15 0v4zM648 113q2 3 5 0"/>
+ <path d="M656 174h21v15h-11l-6 5v-5h-4zM661 180h11M661 184h7"/>
+ <path d="M642 249h12l6 6v17h-18zM653 250v6h6M647 261h8M647 266h8"/>
+</g>
+<g font-size="19" fill="#f1fffb"><text x="672" y="112">支付通知</text><text x="688" y="190">银行短信</text><text x="672" y="268">账单文件</text></g>
+<g transform="translate(887,43)">
+ <path fill="#001f24" opacity=".27" transform="translate(6 8)" d="M0 18q0-18 18-18h272q18 0 18 18v253H0z"/>
+ <path fill="#fbfffc" d="M0 18q0-18 18-18h272q18 0 18 18v258l-14-9-14 9-14-9-14 9-14-9-14 9-14-9-14 9-14-9-14 9-14-9-14 9-14-9-14 9-14-9-14 9-14-9-14 9-14-9-14 9-14-9-14 9z"/>
+ <text x="27" y="50" font-size="21" font-weight="650" fill="#12343c">校园餐厅</text>
+ <rect x="206" y="25" width="75" height="32" rx="16" fill="#d3f7e9"/>
+ <text x="244" y="47" font-size="16" text-anchor="middle" fill="#04765a" class="cn">已合并</text>
+ <text x="25" y="119" font-size="53" font-weight="700" letter-spacing="-2" fill="#0c2c34">¥ 16.00</text>
+ <path d="M23 150h262" stroke="#b7cfc9" stroke-dasharray="4 5" stroke-width="2"/>
+ <text x="27" y="191" font-size="18" fill="#476464">来源记录</text><text x="279" y="191" text-anchor="end" font-size="18" fill="#12343c" class="cn">3 条</text>
+ <text x="27" y="231" font-size="18" fill="#476464">实际记账</text><text x="279" y="231" text-anchor="end" font-size="18" fill="#017b61" class="cn">1 笔支出</text>
+</g>
+</svg>
