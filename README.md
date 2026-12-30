@@ -1,61 +1,55 @@
 <p align="center">
-  <img src="docs/media/traceledger.svg" width="100%" alt="TraceLedger 智溯记账，支付通知、银行短信与账单文件共同核对一笔消费">
+  <img src="docs/media/traceledger.svg" width="100%" alt="智溯记账 TraceLedger，支付通知、银行短信和账单文件对应同一笔消费">
 </p>
 
 <p align="center">
-  <strong>Android 10+</strong>　·　Kotlin / Compose　·　Vue 3　·　FastAPI　·　<a href="LICENSE">MIT</a>
-</p>
-<p align="center">
-  <a href="#先试一笔">上手</a>　 · 　<a href="#账本预览">界面</a>　 · 　<a href="#从源码运行">构建</a>　 · 　<a href="docs/SELF_HOSTING.md">自托管</a>　 · 　<a href="docs/ENGINEERING.md">设计与测试</a>
+  <strong><a href="https://github.com/jnu-dreamer/TraceLedger-OSS/releases/download/v1.4.1/TraceLedger-OSS-v1.4.1.apk">下载 Android 版 v1.4.1</a></strong>　 · 　<a href="https://github.com/jnu-dreamer/TraceLedger-OSS/releases">版本发布</a>　 · 　<a href="docs/SELF_HOSTING.md">自己搭建服务</a>　 · 　<a href="docs/HISTORY.md">开发历程</a>　 · 　<a href="LICENSE">MIT</a>
 </p>
 
-<p align="center">
-  <strong><a href="https://github.com/jnu-dreamer/TraceLedger-OSS/releases/download/v1.4.1/TraceLedger-OSS-v1.4.1.apk">下载 Android 版 v1.4.1</a></strong>　 · 　<a href="https://github.com/jnu-dreamer/TraceLedger-OSS/releases">Release 与校验值</a>　 · 　<a href="https://github.com/jnu-dreamer/TraceLedger-OSS/commits/main/">提交记录</a>　 · 　<a href="docs/HISTORY.md">开发历程</a>
-</p>
-
-## 先试一笔
-
-在食堂刷了 16 元，手机先收到支付通知，银行又发来扣款短信，月底导出的账单里还有一次。**TraceLedger** 让你把这几条记录对应到同一笔消费。点进账单，可以查到金额、分类和每条来源。遇到同额、同一时间发生的两次真实付款，还可以分别保留。
-
-手机可以离线使用。需要在电脑上核对账单时，再接入自己管理的服务器。
-
-**第一次安装**　下载 Release 中的 `TraceLedger-OSS-v1.4.1.apk`，桌面会显示「智溯记账 OSS」。可与原版并存，两个应用的数据相互独立。若此前安装的是自己编译的版本，请保留原应用和加密备份，先核对签名与数据。
-
-**本版改动**　处理“退款-某某店”时先保留商户身份。自动抵扣仅用于能确定的原单，其他情况单独记录退款，便于核对。手机端已更新，Web 及 API 继续使用 v1.4.0。
-
-## 账本预览
+**智溯记账（TraceLedger）是一款开源的 Android 自动记账应用。** 它从微信、支付宝的支付通知和银行短信中提取收支，支持截图识别，也能一次导入整月账单。账本保存在手机里，离线就能记账、查账和看统计。搭好自己的同步服务后，还能在电脑上编辑同一本账。
 
 <p align="center">
-  <img src="docs/media/entry.png" width="23%" alt="从微信零钱记录一笔饮品">
-  <img src="docs/media/ledger.png" width="23%" alt="查看本月流水与净支出">
-  <img src="docs/media/groups.png" width="23%" alt="按消费金额分组，区分次数和金额占比">
-  <img src="docs/media/detail.png" width="23%" alt="从大额消费提示回查教材账单">
+  <picture>
+    <source media="(max-width: 620px)" srcset="docs/media/android-tour-mobile.png">
+    <img width="100%" src="docs/media/android-tour.png" alt="从手机录入 18.50 元饮品，到月度收支、按金额分组和单笔来源核对">
+  </picture>
 </p>
 
-**一笔饮品，两个视角。** 用演示数据新增 18.50 元饮品，月支出从 313 元变为 331.50 元。按类别看，学习占 65.3%。按单笔金额看，189 元教材只出现一次，却占了总支出的 57%。点开分组就能核对这笔钱的去向。
+## 一笔消费，三条记录
 
-| 想做的事 | 可以从这里开始 |
-| --- | --- |
-| 收到通知时少填几项 | 支付通知、银行短信、指定支付页面和本地截图识别。按需授权，核对后入账 |
-| 月底一次补齐账单 | 导入微信 XLSX / CSV 或支付宝 CSV，预览重复候选，选跳过、补全或新增 |
-| 查明账户差额 | 查看来源、转账、关联退款和撤销，按时间、金额或商户定位交易 |
-| 看清支出变化 | 周月年趋势、消费日历、分类占比、商户排行、预算与本地金额分组 |
-| 在另一台设备上修改 | 浏览器本地解密、编辑草稿、确认后加密保存，两端修改冲突时由用户选择 |
+中午在食堂刷了 16 元，微信发来付款通知，银行又发来扣款短信。月底导出微信账单，这笔钱还会出现一次。
 
-### 个人网页
+智溯记账会核对金额、时间、商户和订单号。匹配到同一笔交易时，通知里的商户、短信里的付款账户和文件里的订单号可以补到一起。**账本只扣一次钱，点开详情仍能查到每条来源。** 两次付款恰好同额时，可以在导入预览里分别保留。
 
-切换月份、查看明细或给账单补上商户和备注。当前同步账本可编辑，历史备份只读。下图采用另一组网页演示数据。
+- **自动识别**　「支出 72 元，领 2 元红包」只记 72 元。付款提醒里没写金额时，可以从截图补录。
+- **批量导入**　支持微信 XLSX / CSV、支付宝 CSV。先预览重复项，再决定跳过、补全信息或新增。
+- **退款抵扣**　80 元的订单退了 59.90 元，匹配到原单后净支出剩 20.10 元。遇到多笔同额候选，退款单独保留。
+- **分类纠错**　改一笔账，也可以顺手记住这家店的分类。下次在同一家店消费，沿用你的选择。
 
-![个人网页，收支趋势、类别占比与消费日历](docs/media/analysis.png)
+## 消费分析
+
+上图的 13 笔账单里有 1 笔收入、12 笔支出。支出合计 **331.50 元**。按类别看，学习占 65.3%。按单笔金额分组，最贵的一档只有一本 189 元的教材，却占了整月支出的 57%。
+
+金额分组用一维 K-medians 在手机或浏览器中计算。点开某一档就能逐笔查看。想知道哪几天花得多、常去哪家店，还可以从消费日历、商户排行和分类图回到账单。
+
+> **试用演示账本**　安装后打开「我的 → 本地数据 → 演示数据 → 添加演示账单」，再记一笔 18.50 元的饮品，就能复现上图。演示样本可单独移除。
+
+## 跨端同步
+
+在手机上随手记下「饮品 18.50 元」，晚上可以在网页里补上店名和备注。加密保存后，手机会更新原来的记录。两端离线改了同一笔时，可以核对差异再决定保留哪个版本。
+
+![个人网页中的收支趋势、分类占比、预算和消费日历](docs/media/analysis.png)
+
+当前账本支持增量同步。手动备份则保留保存当时的内容，方便找回修改前的数据。手机和浏览器负责加解密，服务器保存账本密文和版本信息。
 
 <details>
-<summary><strong>查看管理控制台</strong>　·　服务指标、设备会话与备份用量</summary>
+<summary><strong>管理控制台</strong>　查看服务状态、邀请、设备和备份用量</summary>
 
-管理员维护账号、邀请和设备，检查服务响应和备份占用。个人账本的解密和编辑留在用户端。下图中的账号与流量均为模拟数据。
+管理端与个人账本分开登录。管理员可以签发邀请、撤销设备、管理账号和查看运行指标。下图使用模拟流量和演示账号。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/console-dark.png">
-  <img alt="管理控制台，资源圆环、接口趋势与操作日志" src="docs/media/console-light.png">
+  <img alt="管理控制台的资源圆环、请求趋势与操作日志" src="docs/media/console-light.png">
 </picture>
 
 </details>
@@ -64,7 +58,7 @@
 
 ### Android
 
-准备 JDK 17 和 Android SDK 35，配置 `ANDROID_HOME`，或在 Android Studio 中打开仓库根目录。
+最低支持 Android 10。使用 JDK 17 和 Android SDK 35，在 Android Studio 中打开仓库根目录，或执行以下命令。
 
 ```bash
 git clone https://github.com/jnu-dreamer/TraceLedger-OSS.git
@@ -72,11 +66,18 @@ cd TraceLedger-OSS
 ./gradlew :app:assembleDebug
 ```
 
-Windows PowerShell 使用 `.\gradlew.bat :app:assembleDebug`。安装包在 `app/build/outputs/apk/debug/app-debug.apk`。首次体验可以跳过账号和自动采集，打开 **我的 → 本地数据 → 演示数据 → 添加演示账单**。12 笔样本参与统计，演示结束后可单独移除。
+Windows PowerShell 使用 `.\gradlew.bat :app:assembleDebug`。调试包生成在 `app/build/outputs/apk/debug/app-debug.apk`。
 
 ### 网页与服务端
 
-准备 Node.js 24 或 25 和 Python 3.11+。下面的命令在仓库根目录执行，使用 Bash，服务只监听本机。
+Android 使用 Kotlin、Jetpack Compose 和 Room。网页基于 Vue 3、TypeScript 和 ECharts，后端使用 FastAPI 和 SQLite。
+
+只想看看控制台，可以在 `web` 目录运行 `npm ci` 和 `npm run demo`，然后打开 `backend/build/qa/console-lab.html`。要连接自己的手机，请看 [自托管指南](docs/SELF_HOSTING.md)。
+
+<details>
+<summary>在本机运行完整网页和 API</summary>
+
+准备 Node.js 24 或 25、Python 3.11+。在仓库根目录用 Bash 执行以下命令。
 
 ```bash
 (cd web && npm ci && npm run build)
@@ -88,17 +89,12 @@ export TL_DB="$PWD/local.db"
 python -m uvicorn ledger:create_app --factory --host 127.0.0.1 --port 18660 --no-access-log
 ```
 
-打开 [本地控制台](http://127.0.0.1:18660/)。首次管理员登录票、邀请注册、PowerShell 命令和手机接入见 [自托管说明](docs/SELF_HOSTING.md)。想先试试管理界面，可以在 `web` 目录运行 `npm run demo` 并打开生成的 `backend/build/qa/console-lab.html`。
+打开 [本地控制台](http://127.0.0.1:18660/)。[自托管指南](docs/SELF_HOSTING.md) 中有 Windows 命令、首次登录和手机接入步骤。
 
-## 数据与权限
+</details>
 
-- **本地优先。** Android 用 Room 保存账本，金额按整数分处理。只有选择相应功能时才需要通知、短信、图片或辅助服务等权限。
-- **自选同步。** 开源构建使用保留域名，未配置前不会请求示例站点。同步口令和登录密码有不同用途。重置登录密码不能恢复遗失的解密口令。
-- **本地分析。** 分类、分组、预算估算均可在本地完成。外部模型默认关闭，日度汇率通过自托管服务按需更新。
-- **备份先行。** 在导入大量历史数据、恢复或切换签名之前，另存一份加密备份并验证能打开。源码构建使用自己的签名。
+## 开发与贡献
 
-## 参与开发
+[提交记录](https://github.com/jnu-dreamer/TraceLedger-OSS/commits/main/)　·　[工程设计与测试](docs/ENGINEERING.md)　·　[贡献指南](CONTRIBUTING.md)　·　[安全反馈](SECURITY.md)　·　[第三方声明](THIRD_PARTY_NOTICES.md)
 
-[代码地图与回归用例](docs/ENGINEERING.md)　·　[提交改动](CONTRIBUTING.md)　·　[隐私与安全反馈](SECURITY.md)　·　[第三方声明](THIRD_PARTY_NOTICES.md)
-
-本仓库从 **v1.4.0-oss.1** 的独立开源快照开始维护。测试使用构造数据，未附带生产站点、用户账本或签名材料。项目代码以 [MIT](LICENSE) 发布，字体、构建工具和第三方依赖遵循各自许可。
+智溯记账采用 [MIT 许可](LICENSE)。最初的课程项目从离线账本发展到跨端同步，早期的设计取舍和历次改动整理在[开发历程](docs/HISTORY.md)里。公开仓库从 v1.4.0-oss.1 开始记录提交。
