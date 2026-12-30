@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">TraceLedger</string>
+    <string name="app_name">智溯记账 OSS</string>
     <string name="accessibility_service_desc">仅在微信与支付宝支付结果、红包及转账完成页本地提取账单要素，不读取聊天或密码内容，全程零上传。</string>
     <string name="capture_overlay_recorded">已自动记账</string>
     <string name="capture_overlay_merged">已合并账单</string>

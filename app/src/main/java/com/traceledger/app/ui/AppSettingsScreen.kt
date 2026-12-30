@@ -67,7 +67,7 @@ internal fun AppSettingsScreen(
         }
         item {
             PreferenceSection("记账偏好") {
-                PreferenceSwitch("退款抵扣原账单", "部分退款扣减支出，全额退款撤销原支出",
+                PreferenceSwitch("退款抵扣原账单", "仅自动抵扣能确定的原单，其余退款单独保留",
                     state.refundAutoOffsetEnabled, onToggleRefundAutoOffset)
                 InsetDivider(startIndent = 16.dp)
                 PreferenceSwitch("忽略零元骑行", "自动记账和导入时跳过实付为零的骑行，历史记录在本机隐藏，关闭后恢复显示",
