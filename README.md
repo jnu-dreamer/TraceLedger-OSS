@@ -9,11 +9,19 @@
   <a href="#先试一笔">上手</a>　 · 　<a href="#账本预览">界面</a>　 · 　<a href="#从源码运行">构建</a>　 · 　<a href="docs/SELF_HOSTING.md">自托管</a>　 · 　<a href="docs/ENGINEERING.md">设计与测试</a>
 </p>
 
+<p align="center">
+  <strong><a href="https://github.com/jnu-dreamer/TraceLedger-OSS/releases/download/v1.4.1/TraceLedger-OSS-v1.4.1.apk">下载 Android 版 v1.4.1</a></strong>　 · 　<a href="https://github.com/jnu-dreamer/TraceLedger-OSS/releases">Release 与校验值</a>　 · 　<a href="https://github.com/jnu-dreamer/TraceLedger-OSS/commits/main/">提交记录</a>　 · 　<a href="docs/HISTORY.md">开发历程</a>
+</p>
+
 ## 先试一笔
 
 在食堂刷了 16 元，手机先收到支付通知，银行又发来扣款短信，月底导出的账单里还有一次。**TraceLedger** 让你把这几条记录对应到同一笔消费。点进账单，可以查到金额、分类和每条来源。遇到同额、同一时间发生的两次真实付款，还可以分别保留。
 
 手机可以离线使用。需要在电脑上核对账单时，再接入自己管理的服务器。
+
+**第一次安装**　下载 Release 中的 `TraceLedger-OSS-v1.4.1.apk`，桌面会显示「智溯记账 OSS」。可与原版并存，两个应用的数据相互独立。若此前安装的是自己编译的版本，请保留原应用和加密备份，先核对签名与数据。
+
+**本版改动**　处理“退款-某某店”时先保留商户身份。自动抵扣仅用于能确定的原单，其他情况单独记录退款，便于核对。手机端已更新，Web 及 API 继续使用 v1.4.0。
 
 ## 账本预览
 
@@ -93,4 +101,4 @@ python -m uvicorn ledger:create_app --factory --host 127.0.0.1 --port 18660 --no
 
 [代码地图与回归用例](docs/ENGINEERING.md)　·　[提交改动](CONTRIBUTING.md)　·　[隐私与安全反馈](SECURITY.md)　·　[第三方声明](THIRD_PARTY_NOTICES.md)
 
-本仓库从 **v1.4.0** 的独立开源快照开始维护。测试使用构造数据，未附带生产站点、用户账本或签名材料。项目代码以 [MIT](LICENSE) 发布，字体、构建工具和第三方依赖遵循各自许可。
+本仓库从 **v1.4.0-oss.1** 的独立开源快照开始维护。测试使用构造数据，未附带生产站点、用户账本或签名材料。项目代码以 [MIT](LICENSE) 发布，字体、构建工具和第三方依赖遵循各自许可。
