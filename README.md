@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/jnu-dreamer/TraceLedger-OSS/releases/download/v1.4.1/TraceLedger-OSS-v1.4.1.apk">下载 Android 版 v1.4.1</a></strong>　 · 　<a href="https://github.com/jnu-dreamer/TraceLedger-OSS/releases">版本发布</a>　 · 　<a href="docs/SELF_HOSTING.md">自己搭建服务</a>　 · 　<a href="docs/HISTORY.md">开发历程</a>　 · 　<a href="LICENSE">MIT</a>
+  <strong><a href="https://github.com/jnu-dreamer/TraceLedger-OSS/releases/download/v1.4.2/TraceLedger-OSS-v1.4.2.apk">下载 Android 版 v1.4.2</a></strong>　 · 　<a href="https://github.com/jnu-dreamer/TraceLedger-OSS/releases">版本发布</a>　 · 　<a href="docs/SELF_HOSTING.md">自己搭建服务</a>　 · 　<a href="docs/HISTORY.md">开发历程</a>　 · 　<a href="LICENSE">MIT</a>
 </p>
 
 **智溯记账（TraceLedger）是一款开源的 Android 自动记账应用。** 它从微信、支付宝的支付通知和银行短信中提取收支，支持截图识别，也能一次导入整月账单。账本保存在手机里，离线就能记账、查账和看统计。搭好自己的同步服务后，还能在电脑上编辑同一本账。
@@ -21,7 +21,8 @@
 
 智溯记账会核对金额、时间、商户和订单号。匹配到同一笔交易时，通知里的商户、短信里的付款账户和文件里的订单号可以补到一起。**账本只扣一次钱，点开详情仍能查到每条来源。** 两次付款恰好同额时，可以在导入预览里分别保留。
 
-- **自动识别**　「支出 72 元，领 2 元红包」只记 72 元。付款提醒里没写金额时，可以从截图补录。
+- **自动识别**　「支出 72 元，领 2 元红包」只记 72 元。
+- **截图核对**　从相册选图，或把支付截图分享给智溯记账。对照原图改正店名、选择账户，确认后再入账。
 - **批量导入**　支持微信 XLSX / CSV、支付宝 CSV。先预览重复项，再决定跳过、补全信息或新增。
 - **退款抵扣**　80 元的订单退了 59.90 元，匹配到原单后净支出剩 20.10 元。遇到多笔同额候选，退款单独保留。
 - **分类纠错**　改一笔账，也可以顺手记住这家店的分类。下次在同一家店消费，沿用你的选择。

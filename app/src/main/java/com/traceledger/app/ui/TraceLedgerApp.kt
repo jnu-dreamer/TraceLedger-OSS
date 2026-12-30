@@ -145,6 +145,9 @@ fun TraceLedgerApp(
     var showSpecialPermDialog by remember { mutableStateOf(false) }
     var startupPermTriggered by remember { mutableStateOf(false) }
     var isAppLocked by remember { mutableStateOf(state.biometricLockEnabled) }
+    var resumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
     val lockWindow = remember { com.traceledger.app.domain.privacy.LockWindow() }
     fun startDocument() = lockWindow.startDocument(android.os.SystemClock.elapsedRealtime())
     var coldLockChecked by remember { mutableStateOf(false) }
@@ -267,9 +270,14 @@ fun TraceLedgerApp(
     }
 
     // 语音和相册权限在相应功能页按需申请。首次启动只介绍可选的自动记账设置。
-    LaunchedEffect(sharedImageUri, isAppLocked) {
+    val ocrBusy = state.ocrUi.ocrProcessing || state.ocrUi.review != null
+    LaunchedEffect(sharedImageUri, isAppLocked, ocrBusy) {
         if (isAppLocked) return@LaunchedEffect
         if (sharedImageUri != null) {
+            // 等当前核对结束再消费下一张分享，避免覆盖尚未确认的输入。
+            if (ocrBusy) return@LaunchedEffect
+            startupPermTriggered = true
+            showSpecialPermDialog = false
             activeTab = MainTab.LEDGER
             subRoute = SubRoute.None
             viewModel.processScreenshotOcr(context, sharedImageUri)
@@ -298,6 +306,7 @@ fun TraceLedgerApp(
 
     DisposableEffect(lifecycleOwner, state.biometricLockEnabled) {
         val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE) resumed = false
             if (event == Lifecycle.Event.ON_STOP) {
                 lastBackgroundedAt = android.os.SystemClock.elapsedRealtime()
             } else if (event == Lifecycle.Event.ON_RESUME) {
@@ -316,6 +325,7 @@ fun TraceLedgerApp(
                     isAppLocked = true
                     triggerBiometricUnlock()
                 }
+                resumed = true
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -693,7 +703,19 @@ fun TraceLedgerApp(
             }
         }
 
-        if (showSpecialPermDialog) {
+        if (resumed) {
+            state.ocrUi.review?.let { review ->
+                OcrReviewDialog(
+                    review = review,
+                    accounts = state.accounts,
+                    masked = state.privacyMaskEnabled,
+                    onConfirm = { viewModel.confirmOcrReview(review) },
+                    onCancel = { viewModel.cancelOcrReview(review) }
+                )
+            }
+        }
+
+        if (showSpecialPermDialog && !ocrBusy) {
             StartupPermissionDialog(
                 notificationGranted = permHealth.notificationListenerGranted,
                 overlayGranted = permHealth.overlayGranted,

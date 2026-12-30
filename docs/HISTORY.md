@@ -6,6 +6,7 @@ TraceLedger 从本地账本开始。第一批课堂试用暴露了两个相反�
 
 | 版本 | 代码与发布 |
 | --- | --- |
+| [v1.4.2](https://github.com/jnu-dreamer/TraceLedger-OSS/releases/tag/v1.4.2) | 支付截图先核对再入账。商户可对照原图改正，缺少校园卡、花呗账户时可选择新建。支持中文交易时间。 |
 | [v1.4.1](https://github.com/jnu-dreamer/TraceLedger-OSS/releases/tag/v1.4.1) | 修复退款关联，支持区分多笔同额支出。Android 使用独立包名与自适应桌面图标。Release 提供签名 APK 和 SHA-256。 |
 | [v1.4.0-oss.1](https://github.com/jnu-dreamer/TraceLedger-OSS/tree/v1.4.0-oss.1) | 首次公开脱敏源码、演示数据、Web 管理界面与自托管说明。第一批提交包含工程快照和说明文档。 |
 

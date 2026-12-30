@@ -1,6 +1,9 @@
 package com.traceledger.app.capture
 
 import android.content.Context
+import com.traceledger.app.domain.model.CaptureChannel
+import com.traceledger.app.domain.rules.LocalCategoryHints
+import com.traceledger.app.domain.usecase.OcrAccountMatcher
 import com.traceledger.app.capture.overlay.CaptureOverlayService
 import com.traceledger.app.domain.dedup.CrossChannelDeduplicator
 import com.traceledger.app.domain.dedup.MergeDecision
@@ -23,6 +26,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import java.util.concurrent.ConcurrentHashMap
+
+internal const val OCR_REVIEW_NEEDED = "截图未入账，需核对"
 
 /**
  * 捕获管线实时诊断条目（用于权限与规则测试沙盒展示）。
@@ -175,6 +180,30 @@ class CaptureCoordinator(
         return runCatching { handler(event) }.getOrNull()
     }
 
+    /**
+     * 手动选图或分享的草稿在确认前不写库。原始 OCR 文本留下作为来源，
+     * 用户改正的商户用于展示、去重和重新分类，建卡与入账共用一个事务。
+     */
+    suspend fun confirmOcr(
+        draft: ParsedDraft,
+        merchant: String,
+        accountId: Long?,
+        createAccount: Boolean
+    ): CaptureAuditEntry {
+        require(draft.sourceChannel == CaptureChannel.OCR)
+        require((accountId != null) xor createAccount)
+        val corrected = merchant.trim()
+        require(corrected.isNotBlank())
+        val checked = if (corrected == draft.merchant) draft else draft.copy(
+            merchant = corrected,
+            suggestedCategoryName = LocalCategoryHints.suggest(corrected, draft.type, draft.note),
+            sanitizedSnippet = draft.sanitizedSnippet.replaceFirst("「${draft.merchant}」", "「$corrected」")
+        )
+        return handleMatchedDraft(checked, showOverlay = false, review = OcrChoice(accountId, createAccount))
+    }
+
+    private data class OcrChoice(val accountId: Long?, val createAccount: Boolean)
+
     private data class CaptureResult(
         val outcome: String,
         val detail: String,
@@ -183,14 +212,18 @@ class CaptureCoordinator(
         val accountName: String = "默认账户"
     )
 
-    private suspend fun handleMatchedDraft(draft: ParsedDraft, showOverlay: Boolean): CaptureAuditEntry {
+    private suspend fun handleMatchedDraft(
+        draft: ParsedDraft,
+        showOverlay: Boolean,
+        review: OcrChoice? = null
+    ): CaptureAuditEntry {
         val event = RawCaptureEvent(draft.sourceChannel, draft.sourcePackage, "", "", draft.occurredAt)
         // 通知、截图和解析兜底共用此入口。忽略时不去重、写库、追加溯源或弹出确认窗。
         if (ZeroFareRideRule(shouldIgnoreZeroFareRides()).ignores(draft)) {
             return recordAudit(event, "已忽略零元骑行", "已按本机记账偏好跳过", ignoredZeroFareRide = true)
         }
         // 查询候选和写入同一事务。网络请求在事务前完成，悬浮窗仅在提交成功后出现。
-        val result = repository.atomically { persistDraft(draft, showOverlay) }
+        val result = repository.atomically { persistDraft(draft, showOverlay, review) }
         val change = result.change
         if (showOverlay && change != null) {
             CaptureOverlayService.showConfirmation(
@@ -207,7 +240,11 @@ class CaptureCoordinator(
         return recordAudit(event, result.outcome, result.detail, result.merged)
     }
 
-    private suspend fun persistDraft(draft: ParsedDraft, showOverlay: Boolean): CaptureResult {
+    private suspend fun persistDraft(
+        draft: ParsedDraft,
+        showOverlay: Boolean,
+        review: OcrChoice?
+    ): CaptureResult {
         repository.ensureSeedData()
         val accounts = repository.getAccountsSnapshot().toMutableList()
         val categories = repository.getCategoriesSnapshot()
@@ -234,20 +271,42 @@ class CaptureCoordinator(
             sameChannel.isEmpty()
         }
 
-        val decision = deduplicator.evaluate(draft, eligible, accounts)
+        // 在同一数据库快照中复核，防止确认期间账户已被归档或产生新的同名候选。
+        val isOcr = draft.sourceChannel == CaptureChannel.OCR
+        val selected = when {
+            !isOcr -> null
+            review == null -> {
+                if (draft.merchantAlternatives.isNotEmpty() || draft.merchant.isBlank() ||
+                    draft.merchant == "截图识别账单"
+                ) {
+                    return CaptureResult(OCR_REVIEW_NEEDED, "商户识别不确定，请选图核对")
+                }
+                OcrAccountMatcher.match(draft, accounts)
+                    ?: return CaptureResult(OCR_REVIEW_NEEDED, "付款账户不确定，请选图核对")
+            }
+            review.createAccount -> {
+                val proposed = requireNotNull(OcrAccountMatcher.newAccount(draft, accounts))
+                proposed.copy(id = repository.upsertAccount(proposed)).also { accounts.add(it) }
+            }
+            else -> requireNotNull(accounts.singleOrNull { it.id == review.accountId && !it.isArchived })
+        }
+        // 已明确付款账户的截图只与该账户的候选合并，不能把另一张卡的同额订单移走。
+        val sameAccount = if (selected == null) eligible else eligible.filter { it.accountId == selected.id }
+        val decision = deduplicator.evaluate(draft, sameAccount, accounts)
         if (decision is MergeDecision.MergeIntoExisting) {
             val change = repository.mergeIntoExistingTransaction(
-                decision.existingTransactionId, decision.mergedMerchant, decision.mergedAccountId,
+                decision.existingTransactionId, if (review != null) draft.merchant else decision.mergedMerchant,
+                selected?.id ?: decision.mergedAccountId,
                 decision.confidence, trace
             ) ?: error("待合并账单不存在")
             return CaptureResult(
                 "跨通道已合并 (${(decision.confidence * 100).toInt()}%)",
                 "合并至 #${decision.existingTransactionId}「${decision.mergedMerchant}」",
                 change, merged = true,
-                accountName = accounts.firstOrNull { it.id == decision.mergedAccountId }?.name ?: "默认账户"
+                accountName = selected?.name ?: accounts.firstOrNull { it.id == decision.mergedAccountId }?.name ?: "默认账户"
             )
         }
-        val account = AccountResolver.resolveOrCreateAccount(draft, accounts, repository)
+        val account = selected ?: AccountResolver.resolveOrCreateAccount(draft, accounts, repository)
         if (draft.type == TransactionType.REFUND && isRefundAutoOffsetEnabled() && account != null) {
             val original = RefundOffsetEngine.findBestOriginalExpense(
                 draft.amountCents, draft.merchant, draft.occurredAt,
@@ -274,7 +333,8 @@ class CaptureCoordinator(
         val change = if (showOverlay) {
             CaptureChange(null, transaction.copy(id = id), repository.captureTraces(id).single())
         } else null
-        return CaptureResult("自动入账 #$id", draft.sanitizedSnippet, change, accountName = account?.name ?: "默认账户")
+        val outcome = if (review == null) "自动入账 #$id" else "已确认入账 #$id"
+        return CaptureResult(outcome, draft.sanitizedSnippet, change, accountName = account?.name ?: "默认账户")
     }
 
     private fun resolveCategory(draft: ParsedDraft, categories: List<Category>): Category? =

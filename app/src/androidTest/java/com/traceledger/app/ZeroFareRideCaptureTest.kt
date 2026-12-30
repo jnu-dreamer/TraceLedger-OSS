@@ -44,7 +44,7 @@ class ZeroFareRideCaptureTest {
                 "你在哈啰出行有一笔0.00元的免密/自动扣款支付", 60_000L
             )
             val screenshot = checkNotNull(ReceiptOcrParser().parseOcrLines(
-                listOf("账单详情", "哈啰出行", "-0.00", "自动扣款成功", "商品说明", "哈啰单车卡抵扣骑行费用"),
+                listOf("账单详情", "哈啰出行", "-0.00", "自动扣款成功", "商品说明", "哈啰单车卡抵扣骑行费用", "付款方式", "微信零钱"),
                 nowMillis = 360_000L
             ))
             runBlocking {

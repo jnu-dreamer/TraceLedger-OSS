@@ -244,6 +244,46 @@ class RoomLedgerIntegrationTest {
         assertEquals(listOf(-1250L, 1250L), balances())
     }
 
+    @Test fun unknownOcrDoesNotDebitWalletAndExplicitCampusChoiceIsAtomic() = ledger {
+        val coordinator = CaptureCoordinator(InstrumentationRegistry.getInstrumentation().targetContext, this)
+        val draft = ParsedDraft(
+            4265, TransactionType.EXPENSE, "松林咖啡", "饮品", paymentMethodHint = "校园卡",
+            sourceChannel = CaptureChannel.OCR, sourcePackage = "ocr.local", ruleId = "ocr",
+            occurredAt = 60_000, sanitizedSnippet = "商户「松林咖啡」", rawEvidence = "松林咖啡 -42.65 校园卡"
+        )
+        coordinator.processParsedDraft(draft, false)
+        assertTrue(getAllTransactionsSnapshot().isEmpty())
+        assertEquals(listOf(0L, 0L), balances())
+        coordinator.confirmOcr(draft, draft.merchant, null, createAccount = true)
+        coordinator.processParsedDraft(draft, false)
+        val campus = getAccountsSnapshot().single { it.type == AccountType.CAMPUS_CARD }
+        assertEquals(-4265L, campus.balanceCents)
+        assertEquals(campus.id, getAllTransactionsSnapshot().single().accountId)
+        assertEquals(0L, getAccountsSnapshot().first { it.type == AccountType.WECHAT }.balanceCents)
+    }
+
+    @Test fun ocrCorrectionPreservesRawEvidenceAndRejectsInvalidAccounts() = ledger {
+        val coordinator = CaptureCoordinator(InstrumentationRegistry.getInstrumentation().targetContext, this)
+        val draft = ParsedDraft(
+            5832, TransactionType.EXPENSE, "青未花店", "日用", paymentMethodHint = "微信零钱",
+            sourceChannel = CaptureChannel.OCR, sourcePackage = "ocr.local", ruleId = "ocr",
+            occurredAt = 60_000, sanitizedSnippet = "商户「青未花店」",
+            rawEvidence = "青未花店 -58.32", merchantAlternatives = listOf("青禾花店")
+        )
+        coordinator.processParsedDraft(draft, false)
+        assertTrue(getAllTransactionsSnapshot().isEmpty())
+        assertTrue(runCatching { coordinator.confirmOcr(draft, "青禾花店", 999, false) }.isFailure)
+        assertEquals(listOf(0L, 0L), balances())
+        coordinator.confirmOcr(draft, "青禾花店", 1L, false)
+        coordinator.confirmOcr(draft, "青禾花店", 1L, false)
+        val tx = getAllTransactionsSnapshot().single()
+        assertEquals("青禾花店", tx.merchant)
+        assertEquals(-5832L, getAccountsSnapshot().single { it.id == 1L }.balanceCents)
+        val origin = captureTraces(tx.id).single()
+        assertEquals(draft.rawEvidence, origin.rawEvidence)
+        assertTrue(origin.sanitizedSnippet.contains("青禾花店"))
+    }
+
     @Test fun concurrentCaptureCoalescesTheSameEventOnly() = ledger {
         val coordinator = CaptureCoordinator(InstrumentationRegistry.getInstrumentation().targetContext, this)
         val draft = ParsedDraft(1250, TransactionType.EXPENSE, "样例餐厅", "餐饮",
