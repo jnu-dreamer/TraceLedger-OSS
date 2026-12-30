@@ -120,7 +120,14 @@ class ScreenshotAutoObserver(
 
         if (!_enabled.value || !captureCoordinator.autoCaptureEnabled) return
         val draft = ocr.parsedDraft ?: return
-        captureCoordinator.processParsedDraft(draft, showOverlay = true)
+        val result = captureCoordinator.processParsedDraft(draft, showOverlay = true)
+        if (result.outcome == com.traceledger.app.capture.OCR_REVIEW_NEEDED) {
+            kotlinx.coroutines.withContext(Dispatchers.Main) {
+                android.widget.Toast.makeText(
+                    appContext, "截图未入账，请在「截图记账」中选图核对", android.widget.Toast.LENGTH_LONG
+                ).show()
+            }
+        }
     }
 
     private data class ScreenshotEntry(val mediaId: Long, val uri: Uri)

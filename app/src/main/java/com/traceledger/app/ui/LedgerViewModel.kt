@@ -54,8 +54,10 @@ import com.traceledger.app.domain.repository.LedgerRepository
 import com.traceledger.app.domain.rules.ZeroFareRideRule
 import com.traceledger.app.domain.usecase.AccountResolver
 import com.traceledger.app.domain.usecase.LedgerCalculator
+import com.traceledger.app.domain.usecase.OcrAccountMatcher
 import com.traceledger.app.domain.usecase.RecurringBillScheduler
 import com.traceledger.app.domain.usecase.RefundOffsetEngine
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -156,7 +158,8 @@ data class UndoBannerState(
 
 data class OcrUiState(
     val ocrProcessing: Boolean = false,
-    val ocrStatusBanner: String? = null
+    val ocrStatusBanner: String? = null,
+    val review: OcrReview? = null
 )
 
 data class BillImportUiState(
@@ -763,46 +766,64 @@ class LedgerViewModel(
         return drafts.size
     }
 
-    /**
-     * L3 截图/系统分享本地离线 ML Kit 中文 OCR 识别并入账（支持 0.00 骑行卡抵扣、无符号退款、真实时间还原与防重）。
-     */
+    /** 手动选图与系统分享共用离线识别入口，识别成功只发出待核对草稿。 */
     fun processScreenshotOcr(context: Context, imageUri: Uri) {
+        val current = ocrUiState.value
+        if (current.ocrProcessing || current.review != null) return
+        val appContext = context.applicationContext
+        ocrUiState.value = OcrUiState(ocrProcessing = true, ocrStatusBanner = "正在离线识别支付截图…")
         viewModelScope.launch {
-            ocrUiState.value = ocrUiState.value.copy(ocrProcessing = true, ocrStatusBanner = "正在离线识别支付截图...")
-            val result = runCatching {
-                withContext(Dispatchers.IO) {
-                    ocrProcessor.recognizeFromUri(context, imageUri, requirePaymentFeature = false)
+            val next = try {
+                val draft = withContext(Dispatchers.IO) {
+                    ocrProcessor.recognizeFromUri(appContext, imageUri, requirePaymentFeature = false).parsedDraft
                 }
-            }
-            if (result.isSuccess) {
-                val ocr = result.getOrThrow()
-                val draft = ocr.parsedDraft
-                if (draft != null) {
-                    val audit = captureCoordinator.processParsedDraft(draft, showOverlay = false)
-                    if (audit.ignoredZeroFareRide) {
-                        ocrUiState.value = OcrUiState(ocrStatusBanner = audit.outcome)
-                        return@launch
-                    }
-                    val amtText = com.traceledger.app.core.common.MoneyFormatter.formatUnsigned(draft.amountCents)
-                    val extra = if (draft.amountCents == 0L && draft.note.isNotBlank()) "（${draft.note.take(22)}）" else ""
-                    // 自动把账单日期切到识别出的交易时间，确保历史截图也能立即可见
-                    anchorDate.value = Instant.ofEpochMilli(draft.occurredAt).atZone(zone).toLocalDate()
-                    ocrUiState.value = ocrUiState.value.copy(
-                        ocrProcessing = false,
-                        ocrStatusBanner = "${audit.outcome}：${draft.merchant} ¥$amtText$extra"
-                    )
+                if (draft == null) {
+                    OcrUiState(ocrStatusBanner = "未识别出支付金额，请换一张截图")
                 } else {
-                    ocrUiState.value = ocrUiState.value.copy(
-                        ocrProcessing = false,
-                        ocrStatusBanner = "OCR 提取到 ${ocr.rawLines.size} 行文本，但未识别出有效支付金额"
-                    )
+                    val accounts = repository.getAccountsSnapshot()
+                    val match = OcrAccountMatcher.match(draft, accounts)
+                    OcrUiState(review = OcrReview(draft, match?.id, imageUri))
                 }
-            } else {
-                ocrUiState.value = ocrUiState.value.copy(
-                    ocrProcessing = false,
-                    ocrStatusBanner = "离线 OCR 识别失败：${result.exceptionOrNull()?.message ?: "图片不可读"}"
-                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                OcrUiState(ocrStatusBanner = "截图识别失败，请重新选图")
             }
+            if (ocrUiState.value.ocrProcessing) ocrUiState.value = next
+        }
+    }
+
+    /** 取消只丢弃本次核对，不建账户，不写入流水。 */
+    internal fun cancelOcrReview(review: OcrReview) {
+        if (ocrUiState.value.review === review && !review.form.value.saving) {
+            ocrUiState.value = OcrUiState()
+        }
+    }
+
+    /** 仅提交当前会话，账户创建、分类、去重和入账统一交由捕获管线。 */
+    internal fun confirmOcrReview(review: OcrReview) {
+        if (ocrUiState.value.review !== review) return
+        val form = review.beginSave() ?: return
+        viewModelScope.launch {
+            val audit = try {
+                captureCoordinator.confirmOcr(
+                    draft = review.draft,
+                    merchant = form.merchant,
+                    accountId = form.accountId,
+                    createAccount = form.createAccount
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                review.saveFailed()
+                return@launch
+            }
+            if (ocrUiState.value.review !== review) return@launch
+            if (!audit.ignoredZeroFareRide) {
+                anchorDate.value = Instant.ofEpochMilli(review.draft.occurredAt).atZone(zone).toLocalDate()
+            }
+            val banner = if (audit.ignoredZeroFareRide) "已按偏好忽略这笔骑行" else audit.outcome
+            ocrUiState.value = OcrUiState(ocrStatusBanner = banner)
         }
     }
 

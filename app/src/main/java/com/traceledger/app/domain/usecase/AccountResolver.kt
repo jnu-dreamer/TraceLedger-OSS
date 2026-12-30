@@ -59,6 +59,7 @@ object AccountResolver {
         accounts: MutableList<Account>,
         repository: LedgerRepository
     ): Account? {
+        if (draft.sourceChannel == CaptureChannel.OCR) return OcrAccountMatcher.match(draft, accounts)
         val hint = draft.paymentMethodHint.orEmpty()
         val tail = draft.cardLast4?.takeIf { it.matches(Regex("[0-9]{4}")) }
         val issuer = bank(draft)

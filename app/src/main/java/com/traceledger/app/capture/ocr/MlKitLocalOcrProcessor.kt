@@ -1,119 +1,154 @@
 package com.traceledger.app.capture.ocr
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.ImageDecoder
+import android.graphics.Paint
 import android.graphics.Rect
 import android.net.Uri
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
 import com.traceledger.app.domain.parser.ParsedDraft
 import com.traceledger.app.domain.parser.ReceiptOcrParser
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlin.coroutines.suspendCoroutine
 import kotlin.math.abs
 import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
+/** 原始行始终来自首轮整图识别，复核意见只进入草稿。 */
 data class OcrRecognitionResult(
     val rawLines: List<String>,
     val isPaymentScreenshot: Boolean,
     val parsedDraft: ParsedDraft?
 )
 
-/**
- * L3 万能兜底通道：Google ML Kit 中文离线 OCR 识别器。
- * 全程在设备本地完成图像文字提取，无需上传支付截图到任何服务器。
- */
+/** L3 离线识别。整图只解码一次，商户复核只读取原位图中的一行。 */
 class MlKitLocalOcrProcessor(
     private val receiptParser: ReceiptOcrParser = ReceiptOcrParser()
 ) {
-    private val recognizer by lazy {
-        TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
-    }
+    private val recognitionLock = Mutex()
 
+    /** 同一实例串行处理手动与自动识别，限制同时存活的截图数量。 */
     suspend fun recognizeFromUri(
         context: Context,
         imageUri: Uri,
         requirePaymentFeature: Boolean = false
-    ): OcrRecognitionResult {
-        val image = InputImage.fromFilePath(context, imageUri)
-        val visionText = suspendCancellableCoroutine { cont ->
-            recognizer.process(image)
-                .addOnSuccessListener { result ->
-                    if (cont.isActive) cont.resume(result)
-                }
-                .addOnFailureListener { e ->
-                    if (cont.isActive) cont.resumeWithException(e)
-                }
-        }
-
-        val allLines = visionText.textBlocks.flatMap { it.lines }
-        val rawImgHeight = image.height.takeIf { it > 0 }
-            ?: allLines.maxOfOrNull { it.boundingBox?.bottom ?: 0 }
-            ?: 0
-        val statusBarCutY = rawImgHeight * 0.048f
-
-        // 1. 物理裁除顶部系统状态栏区域（时间/网速/VPN/图标误识如「喜A」）
-        val filteredLines = allLines.filter { line ->
-            val text = line.text.trim()
-            if (text.isEmpty()) return@filter false
-            val box = line.boundingBox
-            if (rawImgHeight > 0 && box != null && box.centerY() < statusBarCutY) {
-                return@filter false
+    ): OcrRecognitionResult = withContext(Dispatchers.IO) {
+        recognitionLock.withLock {
+            val source = ImageDecoder.createSource(context.contentResolver, imageUri)
+            val bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                decoder.setTargetSampleSize(MerchantReview.sampleSize(info.size.width, info.size.height))
             }
-            true
+            try {
+                TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build()).use {
+                    recognize(it, bitmap, requirePaymentFeature)
+                }
+            } finally {
+                bitmap.recycle()
+            }
         }
-
-        // 2. 按视觉坐标从上到下排序，同行再按从左到右聚类排序（不依赖 ML Kit 文本块分段顺序）
-        val lines = sortLinesInReadingOrder(filteredLines)
-
-        val isPayment = receiptParser.isLikelyPaymentScreenshot(lines)
-        val draft = if (!requirePaymentFeature || isPayment) {
-            receiptParser.parseOcrLines(lines)
-        } else {
-            null
-        }
-        return OcrRecognitionResult(
-            rawLines = lines,
-            isPaymentScreenshot = isPayment,
-            parsedDraft = draft
-        )
     }
 
-    private fun sortLinesInReadingOrder(rawLines: List<Text.Line>): List<String> {
-        if (rawLines.isEmpty()) return emptyList()
-        data class IndexedBox(val text: String, val box: Rect?, val centerY: Int, val left: Int, val height: Int)
+    private suspend fun recognize(
+        recognizer: TextRecognizer,
+        bitmap: Bitmap,
+        automatic: Boolean
+    ): OcrRecognitionResult {
+        val text = recognizer.read(bitmap)
+        val statusBarCutY = min(bitmap.height * 0.048f, bitmap.width * 0.10f)
+        val rows = sortLinesInReadingOrder(text.textBlocks.flatMap { it.lines }.filter { line ->
+            line.text.isNotBlank() && (line.boundingBox?.centerY() ?: Int.MAX_VALUE) >= statusBarCutY
+        })
+        val lines = rows.map { it.text.trim() }
+        val payment = receiptParser.isLikelyPaymentScreenshot(lines)
+        if (automatic && !payment) return OcrRecognitionResult(lines, false, null)
 
-        val items = rawLines.map { line ->
-            val box = line.boundingBox
-            IndexedBox(
-                text = line.text.trim(),
-                box = box,
-                centerY = box?.centerY() ?: Int.MAX_VALUE,
-                left = box?.left ?: 0,
-                height = box?.height()?.coerceAtLeast(12) ?: 24
-            )
-        }.sortedBy { it.centerY }
+        val first = receiptParser.parseForReview(lines)
+        val draft = first?.draft
+        val row = first?.merchantLineIndex?.let(rows::getOrNull)
+        val box = row?.boundingBox
+        if (draft == null || row == null || box == null || box.isEmpty ||
+            !MerchantReview.shouldCheck(draft.merchant, row.confidence, automatic, payment)
+        ) {
+            return OcrRecognitionResult(lines, payment, draft)
+        }
 
-        val visualRows = mutableListOf<MutableList<IndexedBox>>()
-        for (item in items) {
-            val currentRow = visualRows.lastOrNull()
-            if (currentRow == null) {
-                visualRows.add(mutableListOf(item))
-            } else {
-                val anchor = currentRow.first()
-                val sameRowThreshold = min(anchor.height, item.height) * 0.55f
-                if (item.box != null && anchor.box != null && abs(item.centerY - anchor.centerY) <= sameRowThreshold) {
-                    currentRow.add(item)
-                } else {
-                    visualRows.add(mutableListOf(item))
+        val checks = MerchantReview.checks(draft.merchant) { height ->
+            val crop = merchantCrop(bitmap, box, height) ?: return@checks null
+            try {
+                val line = recognizer.read(crop).textBlocks.flatMap { it.lines }.singleOrNull()
+                line?.let { receiptParser.checkedName(draft.merchant, it.text.trim()) }
+            } finally {
+                crop.recycle()
+            }
+        }
+        val reviewed = if (checks.isEmpty()) draft else {
+            receiptParser.parseForReview(lines, draft.occurredAt, merchantChecks = checks)?.draft ?: draft
+        }
+        return OcrRecognitionResult(lines, payment, reviewed)
+    }
+
+    /** 直接将原图的商户区域绘制到有上限的小图，留白防止字形被边框截断。 */
+    private fun merchantCrop(source: Bitmap, box: Rect, textHeight: Int): Bitmap? {
+        val region = Rect(box)
+        val margin = box.height() / 3
+        region.inset(-margin, -margin)
+        if (!region.intersect(0, 0, source.width, source.height)) return null
+        val scale = minOf(96f / box.height(), 1536f / region.width(), 192f / region.height()) * (textHeight / 96f)
+        val width = (region.width() * scale).roundToInt()
+        val height = (region.height() * scale).roundToInt()
+        if (min(width, height) < 32) return null
+        val crop = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        Canvas(crop).drawBitmap(source, region, Rect(0, 0, width, height), Paint(Paint.FILTER_BITMAP_FLAG))
+        return crop
+    }
+
+    /** ML Kit 任务无法随协程取消。等到任务完成再回收输入，取消后不再启动下一轮。 */
+    private suspend fun TextRecognizer.read(bitmap: Bitmap): Text {
+        currentCoroutineContext().ensureActive()
+        val result = suspendCoroutine<Text> { continuation ->
+            process(InputImage.fromBitmap(bitmap, 0)).addOnCompleteListener { task ->
+                when {
+                    task.isCanceled -> continuation.resumeWithException(CancellationException())
+                    task.isSuccessful -> continuation.resume(task.result)
+                    else -> continuation.resumeWithException(task.exception ?: IllegalStateException("本地识别失败"))
                 }
             }
         }
+        currentCoroutineContext().ensureActive()
+        return result
+    }
 
-        return visualRows.flatMap { row ->
-            row.sortedBy { it.left }.map { it.text }
+    /** 按坐标聚合视觉行，保留每个识别结果的边界和置信度。 */
+    private fun sortLinesInReadingOrder(rawLines: List<Text.Line>): List<Text.Line> {
+        val sorted = rawLines.sortedBy { it.boundingBox?.centerY() ?: Int.MAX_VALUE }
+        val rows = mutableListOf<MutableList<Text.Line>>()
+        for (line in sorted) {
+            val row = rows.lastOrNull()
+            val anchor = row?.first()?.boundingBox
+            val box = line.boundingBox
+            if (row != null && anchor != null && box != null &&
+                abs(box.centerY() - anchor.centerY()) <= min(anchor.height(), box.height()).coerceAtLeast(12) * 0.55f
+            ) {
+                row.add(line)
+            } else {
+                rows.add(mutableListOf(line))
+            }
         }
+        return rows.flatMap { row -> row.sortedBy { it.boundingBox?.left ?: 0 } }
     }
 }

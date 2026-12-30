@@ -35,7 +35,8 @@ data class ParsedDraft(
     val ruleId: String,
     val occurredAt: Long,
     val sanitizedSnippet: String,
-    val rawEvidence: String = ""
+    val rawEvidence: String = "",
+    val merchantAlternatives: List<String> = emptyList()
 )
 
 /**

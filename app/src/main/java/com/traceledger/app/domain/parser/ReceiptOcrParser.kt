@@ -6,7 +6,6 @@ import com.traceledger.app.domain.model.CaptureChannel
 import com.traceledger.app.domain.model.TransactionType
 import java.time.LocalDateTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 /**
  * L3 离线 OCR 支付截图与线下小票结构化解析器（纯 Kotlin，可脱离 ML Kit 独立单测）。
@@ -50,7 +49,9 @@ class ReceiptOcrParser {
     private val plainDecimalRegex = Regex("""(?<!\d)(\d+(?:,\d{3})*\.\d{2})(?!\d)""")
 
     // 真实交易时间解析（兼容 yyyy-MM-dd HH:mm:ss 与 yyyy/MM/dd HH:mm:ss）
-    private val dateTimeRegex = Regex("""(\d{4}[-/]\d{2}[-/]\d{2}\s+\d{2}:\d{2}(?::\d{2})?)""")
+    private val dateTimeRegex = Regex(
+        """(?<!\d)(\d{4})\s*[-/年]\s*(\d{1,2})\s*[-/月]\s*(\d{1,2})(?:\s*日\s*|\s+)(\d{1,2})\s*[:：]\s*(\d{2})(?:\s*[:：]\s*(\d{2}))?(?!\d)"""
+    )
     private val timeLabels = setOf("支付时间", "创建时间", "交易时间", "付款时间", "退款时间", "转账时间", "收钱时间")
     private val paymentMethodLabels = setOf("付款方式", "支付方式", "退款方式", "扣款方式", "交易方式")
     private val productDescLabels = setOf("商品说明", "商品", "交易详情", "转账备注", "收款方备注")
@@ -109,14 +110,25 @@ class ReceiptOcrParser {
         return hasAmount && (hitCount >= 2 || (hasStatusAnchor && hitCount >= 1))
     }
 
+    /** 从首轮 OCR 文本解析账单，保留原文证据。 */
     fun parseOcrLines(
         lines: List<String>,
         nowMillis: Long = System.currentTimeMillis(),
         zoneId: ZoneId = ZoneId.systemDefault()
-    ): ParsedDraft? {
-        val cleanedLines = lines
-            .map { it.trim() }
-            .filter { it.isNotEmpty() && !isStatusBarNoise(it) }
+    ): ParsedDraft? = parseForReview(lines, nowMillis, zoneId)?.draft
+
+    /** 行号对应输入列表，避免过滤噪声或出现同名行后裁错区域。 */
+    internal data class Reading(val draft: ParsedDraft, val merchantLineIndex: Int?)
+
+    /** 首轮提取商户位置，复核时只允许同一区域的读数影响商户相关字段。 */
+    internal fun parseForReview(
+        lines: List<String>,
+        nowMillis: Long = System.currentTimeMillis(),
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        merchantChecks: List<String> = emptyList()
+    ): Reading? {
+        val indices = lines.indices.filter { lines[it].isNotBlank() && !isStatusBarNoise(lines[it]) }
+        val cleanedLines = indices.map { lines[it].trim() }
         if (cleanedLines.isEmpty()) return null
 
         // 若存在底部营销广告卡（如「支付有礼 / 附近神券 / 森林能量」），仅在主体信息之外截断，严防误抓广告商户与金额
@@ -151,7 +163,10 @@ class ReceiptOcrParser {
         val orderAmountCents = extractLabeledAmount(effectiveLines, setOf("订单金额", "商品金额", "原价"))
         val deductionDesc = extractDeductionDetail(effectiveLines)
         val productDesc = extractLabeledValue(effectiveLines, productDescLabels)
-        val paymentMethod = extractLabeledValue(effectiveLines, paymentMethodLabels)?.cleanTrailingChevron()
+        // 图标偶尔被识别成竖线。只清理付款方式标签，不改写商户名和原始证据。
+        val paymentMethod = extractLabeledValue(
+            effectiveLines.map { it.trimStart('|', '｜', '丨', ' ') }, paymentMethodLabels
+        )?.cleanTrailingChevron()
         val platformCategory = extractLabeledValue(effectiveLines, categoryLabels)?.cleanTrailingChevron()
 
         // 0 元实付合法性校验：仅当页面具备明确支付状态锚点或抵扣/订单原价上下文时才认可 0.00，防普通页面误判
@@ -164,7 +179,9 @@ class ReceiptOcrParser {
         val occurredAt = extractOccurredAt(effectiveLines, fullText, zoneId) ?: nowMillis
 
         // 5. 提取商户名（自动适配 Layout A 账单详情页与 Layout B 支付成功结果页）
-        val merchant = extractBestMerchant(effectiveLines, amountLineIdx, statusIdx)
+        val initial = extractBestMerchant(effectiveLines, amountLineIdx, statusIdx)
+        val match = reviewMerchant(initial, merchantChecks)
+        val merchant = match.name
 
         // 6. 识别来源通道与银行卡尾号
         val sourcePkg = when {
@@ -209,7 +226,7 @@ class ReceiptOcrParser {
             "（原价 ${MoneyFormatter.formatUnsigned(orderAmountCents)} 全额抵扣）"
         } else ""
 
-        return ParsedDraft(
+        val draft = ParsedDraft(
             amountCents = amountCents,
             type = type,
             merchant = merchant,
@@ -222,8 +239,10 @@ class ReceiptOcrParser {
             ruleId = if (amountCents == 0L) "mlkit_offline_ocr_zero_deduct_v2" else "mlkit_offline_ocr_v2",
             occurredAt = occurredAt,
             sanitizedSnippet = "本地离线 OCR · 商户「$merchant」· 金额 $amountStr$zeroHint",
-            rawEvidence = effectiveLines.joinToString("\n").take(600)
+            rawEvidence = effectiveLines.joinToString("\n").take(600),
+            merchantAlternatives = match.alternatives
         )
+        return Reading(draft, indices.getOrNull(match.index))
     }
 
     private data class AmountMatch(val amountCents: Long, val lineIndex: Int)
@@ -399,115 +418,147 @@ class ReceiptOcrParser {
     private fun extractOccurredAt(lines: List<String>, fullText: String, zoneId: ZoneId): Long? {
         // 优先从「支付时间 / 创建时间 / 交易时间」标签后提取
         val labeled = extractLabeledValue(lines, timeLabels)
-        val rawDateTime = labeled?.let { dateTimeRegex.find(it)?.groupValues?.get(1) }
-            ?: dateTimeRegex.find(fullText)?.groupValues?.get(1)
-            ?: return null
-
-        val normalized = rawDateTime.replace('/', '-')
-        val patterns = listOf("yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm")
-        for (p in patterns) {
-            val parsed = runCatching {
-                LocalDateTime.parse(normalized, DateTimeFormatter.ofPattern(p))
-                    .atZone(zoneId)
-                    .toInstant()
-                    .toEpochMilli()
-            }.getOrNull()
-            if (parsed != null) return parsed
+        val time = labeled?.let(dateTimeRegex::find) ?: dateTimeRegex.find(fullText) ?: return null
+        val (year, month, day, hour, minute, second) = time.destructured
+        return try {
+            LocalDateTime.of(
+                year.toInt(), month.toInt(), day.toInt(), hour.toInt(), minute.toInt(),
+                second.toIntOrNull() ?: 0
+            ).atZone(zoneId).toInstant().toEpochMilli()
+        } catch (_: java.time.DateTimeException) {
+            null
         }
-        return null
     }
 
-    private fun extractBestMerchant(lines: List<String>, amountLineIdx: Int, statusIdx: Int): String {
-        val dateOrNumRegex = Regex("""^[-+¥￥\d.,:/\s年月日时分秒]+$""")
-        val isResultPageLayout = statusIdx in 0 until amountLineIdx
+    private val merchantLabel = Regex(
+        """^(收款方全称|收款方名称|商户全称|商户名称|商家名称|商户名|店铺名称|门店名称|收款方|商户|商家|门店|店铺)(?:[：:\s]+(.*))?$"""
+    )
+    private val joinedNameLabel = Regex(
+        """^(?:收款方全称|收款方名称|商户全称|商户名称|商家名称|店铺名称|门店名称|收款方(?!备注|全称|名称|信息|账号|账户))(.+)$"""
+    )
+    private val methodLabel = Regex("""^(?:付款|支付|退款|扣款|交易)方式[：:\s]*(.*)$""")
+    private val paymentValue = Regex(
+        """^(?:(?:微信|支付宝)?(?:零钱通?|余额宝?|花呗)|校园卡|一卡通|银行卡|现金|""" +
+            """(?:.*银行)?(?:信用卡|储蓄卡|借记卡)|.*银行(?=[（(]|尾号))(?:[（(].*|尾号.*|支付)?$"""
+    )
+    private val spaces = Regex("""\s+""")
+    private val dateOrNumber = Regex("""^[-+¥￥\d.,:/\s年月日时分秒]+$""")
 
-        if (isResultPageLayout) {
-            // 布局 B（支付宝/微信「支付成功」结果页）：状态锚点在上、金额在中、商户与交易方式在下
-            // 1) 若状态行与主金额行之间夹有合法商户名（部分微信付款成功页），优先采用
-            for (idx in (statusIdx + 1) until amountLineIdx) {
-                val candidate = extractMerchantCandidateFromLine(lines[idx])
-                if (isValidMerchantCandidate(candidate, dateOrNumRegex)) {
-                    return candidate.take(28)
-                }
-            }
+    private data class MerchantMatch(
+        val name: String,
+        val index: Int,
+        val alternatives: List<String> = emptyList(),
+        val corroborated: Boolean = false
+    )
 
-            // 2) 扫描主金额下方 1~5 行寻找真实商户名，跳过「交易方式」及其对应值行
-            if (amountLineIdx >= 0) {
-                var skipNextMethodValue = false
-                for (idx in (amountLineIdx + 1) until (amountLineIdx + 6).coerceAtMost(lines.size)) {
-                    val raw = lines[idx]
-                    if (skipNextMethodValue) {
-                        skipNextMethodValue = false
-                        continue
-                    }
-                    if (paymentMethodLabels.any { raw == it || raw.startsWith("$it:") || raw.startsWith("$it：") || raw.startsWith("$it ") }) {
-                        if (raw in paymentMethodLabels) skipNextMethodValue = true
-                        continue
-                    }
-                    if (standaloneAmountRegex.matches(raw)) continue
-                    val candidate = extractMerchantCandidateFromLine(raw)
-                    if (isValidMerchantCandidate(candidate, dateOrNumRegex)) {
-                        return candidate.take(28)
-                    }
-                }
-            }
-
-            // 3) 显式商户标签兜底
-            extractLabeledMerchant(lines)?.let { return it }
-
-            // 4) 仅在状态锚点之后寻找合法候选（绝不回头抓取状态栏/顶部导航如「喜A」「回首页」）
-            return lines.drop(statusIdx + 1)
-                .map { extractMerchantCandidateFromLine(it) }
-                .firstOrNull { isValidMerchantCandidate(it, dateOrNumRegex) }
-                ?.take(28) ?: "截图识别账单"
-        }
-
-        // 布局 A（传统账单详情页）：紧邻主金额行正上方 1~2 行（支付宝/微信账单详情固定在金额正上方显示商户名）
-        if (amountLineIdx > 0) {
-            for (idx in (amountLineIdx - 1) downTo (amountLineIdx - 2).coerceAtLeast(0)) {
-                val candidate = extractMerchantCandidateFromLine(lines[idx])
-                if (isValidMerchantCandidate(candidate, dateOrNumRegex)) {
-                    return candidate.take(28)
-                }
+    /** 各布局共用同一套排除规则，防止兜底扫描将付款方式的下一行当成商户。 */
+    private fun extractBestMerchant(lines: List<String>, amountLineIdx: Int, statusIdx: Int): MerchantMatch {
+        val excluded = mutableSetOf<Int>()
+        for ((index, line) in lines.withIndex()) {
+            val method = methodLabel.matchEntire(line.replace(spaces, "").trimStart('|', '｜', '丨')) ?: continue
+            excluded.add(index)
+            val next = lines.getOrNull(index + 1) ?: continue
+            if (method.groupValues[1].isEmpty() && !merchantLabel.matches(next) && !joinedNameLabel.matches(next)) {
+                excluded.add(index + 1)
             }
         }
 
-        // 次优先级：显式「收款方全称 / 收款方 / 商户全称 / 商户名称 / 门店」标签
-        extractLabeledMerchant(lines)?.let { return it }
+        fun candidate(index: Int): MerchantMatch? {
+            if (index in excluded) return null
+            val line = lines.getOrNull(index) ?: return null
+            if (merchantLabel.matches(line) || joinedNameLabel.matches(line)) return null
+            return merchantName(line)?.let { MerchantMatch(it, index) }
+        }
 
-        // 退化：取首个非噪声、非纯数字/时间的语义行
-        return lines.map { extractMerchantCandidateFromLine(it) }.firstOrNull {
-            isValidMerchantCandidate(it, dateOrNumRegex)
-        }?.take(28) ?: "截图识别账单"
+        val resultPage = statusIdx in 0 until amountLineIdx
+        val nearby = if (resultPage) {
+            (statusIdx + 1 until minOf(lines.size, amountLineIdx + 6))
+                .firstNotNullOfOrNull(::candidate)
+        } else {
+            (amountLineIdx - 1 downTo maxOf(0, amountLineIdx - 2))
+                .firstNotNullOfOrNull(::candidate)
+        }
+
+        // 门店或商户名优先于位置推测。收款法人可能与面向用户的品牌不同。
+        val labeled = mutableListOf<MerchantMatch>()
+        var payee: MerchantMatch? = null
+        for ((index, line) in lines.withIndex()) {
+            if (index in excluded) continue
+            val match = merchantLabel.matchEntire(line)
+            val inline = match?.groupValues?.get(2)?.trim()
+                ?: joinedNameLabel.matchEntire(line)?.groupValues?.get(1) ?: continue
+            val value = if (inline.isEmpty()) {
+                candidate(index + 1)
+            } else {
+                merchantName(inline)?.let { MerchantMatch(it, index) }
+            } ?: continue
+            if (line.startsWith("收款方全称") && value.name.endsWith("公司")) {
+                payee = value
+            } else {
+                labeled.add(value)
+            }
+        }
+
+        val start = if (resultPage) statusIdx + 1 else 0
+        // 标题和商品重复出现时保留门店，另列结算主体和商家小程序供用户核对。
+        val product = extractLabeledValue(lines, setOf("商品", "商品说明"))
+        val title = nearby?.takeIf { product?.replace(spaces, "") == it.name.replace(spaces, "") }
+        val primary = title ?: labeled.firstOrNull() ?: nearby ?: payee
+            ?: (start until lines.size).firstNotNullOfOrNull(::candidate)
+            ?: return MerchantMatch("截图识别账单", -1)
+        val alternatives = labeled.map { it.name }.toMutableList()
+        if (nearby != null && isNameVariant(primary.name, nearby.name)) alternatives.add(nearby.name)
+        if (title != null) {
+            extractLabeledValue(lines, setOf("商家小程序"))?.let { merchantName(it) }?.let(alternatives::add)
+        }
+        val corroborated = title != null || (labeled + listOfNotNull(nearby)).any {
+            it.index != primary.index && it.name == primary.name
+        }
+        return primary.copy(
+            alternatives = alternatives.distinct().filter { it != primary.name },
+            corroborated = corroborated
+        )
     }
 
-    private fun extractLabeledMerchant(lines: List<String>): String? {
-        val labelRegex = Regex("""^(?:收款方全称|收款方|商户全称|商户名称|商家|门店)\s*[:：]?\s*(.+)$""")
-        for (i in lines.indices) {
-            val line = lines[i]
-            labelRegex.find(line)?.let { mr ->
-                val value = mr.groupValues[1].cleanTrailingChevron()
-                if (value.length >= 2) return value.take(28)
-            }
-            if ((line == "收款方全称" || line == "收款方" || line == "商户全称") && i + 1 < lines.size) {
-                val next = lines[i + 1].cleanTrailingChevron()
-                if (next.length >= 2) return next.take(28)
-            }
-        }
-        return null
+    /** 位置推测只在与标签近似时参与核对，避免将标题或商品描述列为第二家商户。 */
+    private fun isNameVariant(first: String, second: String): Boolean {
+        if (first.length != second.length) return false
+        return first.indices.count { first[it] != second[it] } == 1
     }
 
-    private fun extractMerchantCandidateFromLine(line: String): String =
-        line.replace(trailingLineAmountRegex, "").cleanTrailingChevron()
+    /** 仅接纳同一行的近似读法，过滤相邻金额、支付工具、残缺标签和无关文本。 */
+    internal fun checkedName(original: String, line: String): String? {
+        val value = merchantLabel.matchEntire(line)?.groupValues?.get(2)
+            ?: joinedNameLabel.matchEntire(line)?.groupValues?.get(1) ?: line
+        val name = merchantName(value)?.replace(spaces, "") ?: return null
+        val first = original.replace(spaces, "")
+        if (name == first) return original
+        return name.takeIf { isNameVariant(first, it) }
+    }
 
-    private fun isValidMerchantCandidate(candidate: String, dateOrNumRegex: Regex): Boolean {
-        if (candidate.length !in 2..28) return false
-        if (candidate in noiseTitles) return false
-        if (normalizeStatusLine(candidate) in noiseTitles) return false
-        if (dateOrNumRegex.matches(candidate)) return false
-        if (candidate.contains("单号") || candidate.contains("当前状态") || candidate.contains("账单详情")) return false
-        if (candidate.startsWith("已解锁") || candidate.startsWith("使用记账本")) return false
-        return true
+    /** 同一处两种裁剪均支持新读法才变更主结果，冲突时始终保留首轮读法供预览。 */
+    private fun reviewMerchant(initial: MerchantMatch, checks: List<String>): MerchantMatch {
+        if (initial.index < 0 || checks.isEmpty()) return initial
+        val names = checks.take(2).mapNotNull { checkedName(initial.name, it) }
+        // 两处不同原文相互印证时，同一处的多次读数不能推翻两处证据。
+        val promote = !initial.corroborated && names.size == 2 && names[0] == names[1]
+        val primary = if (promote) names[0] else initial.name
+        val all = listOf(initial.name) + initial.alternatives + names
+        return initial.copy(name = primary, alternatives = all.distinct().filter { it != primary })
+    }
+
+    /** 只剥离明确的图标和同行金额。O、v、0 等字符可能是店名的一部分。 */
+    private fun merchantName(line: String): String? {
+        val name = line.replace(trailingLineAmountRegex, "").cleanTrailingChevron()
+            .trimStart('✓', '√', '✔', '○', '◎', '●', '•').trim()
+        if (name.length !in 2..28 || name in noiseTitles || normalizeStatusLine(name) in statusAnchors) return null
+        val compact = name.replace(spaces, "")
+        if (methodLabel.matches(compact) || paymentValue.matches(compact) || merchantLabel.matches(name)) return null
+        if (dateOrNumber.matches(name) || dateTimeRegex.containsMatchIn(name)) return null
+        if (prioritizedAmountRegex.containsMatchIn(name) || standaloneAmountRegex.matches(name)) return null
+        if (name.contains("单号") || name.contains("当前状态") || name.contains("账单详情")) return null
+        if (name.startsWith("已解锁") || name.startsWith("使用记账本") || name.startsWith("收款方备注")) return null
+        return name
     }
 
     private fun isStatusBarNoise(line: String): Boolean {
