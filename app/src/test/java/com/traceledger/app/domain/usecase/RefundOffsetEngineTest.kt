@@ -1,5 +1,6 @@
 package com.traceledger.app.domain.usecase
 
+import com.traceledger.app.domain.model.RecordStatus
 import com.traceledger.app.domain.model.Transaction
 import com.traceledger.app.domain.model.TransactionType
 import org.junit.Assert.assertEquals
@@ -70,5 +71,68 @@ class RefundOffsetEngineTest {
             candidates = listOf(tooOld, tooSmall)
         )
         assertNull(unmatched)
+    }
+
+    @Test
+    fun refundPrefixPreservesShopNameBeforeBranchNormalization() {
+        val other = sampleExpense(201, 2940, "北园文具店", baseTime - 30_000)
+        val own = sampleExpense(202, 2940, "南园面包店（大学店）")
+        for (name in listOf("退款-南园面包店", " 退回-南园面包店 ", "退款 南园面包店")) {
+            val found = RefundOffsetEngine.findBestOriginalExpense(2940, name, baseTime, listOf(other, own))
+            assertEquals(name, 202L, found?.id)
+        }
+    }
+
+    @Test
+    fun equalAmountAtAnotherMerchantDoesNotEraseAnExpense() {
+        val other = sampleExpense(301, 2940, "南园文具店")
+        assertNull(RefundOffsetEngine.findBestOriginalExpense(2940, "退款-南园面包店", baseTime, listOf(other)))
+    }
+
+    @Test
+    fun unknownOrPlaceholderMerchantKeepsRefundSeparate() {
+        val expense = sampleExpense(302, 1800, "饮品")
+        for (name in listOf("", "退款-", "微信退款", "支付宝退款", "退回-微信消费")) {
+            assertNull(RefundOffsetEngine.findBestOriginalExpense(1800, name, baseTime, listOf(expense)))
+        }
+    }
+
+    @Test
+    fun ambiguousSameShopPurchasesRequireManualReviewInEitherOrder() {
+        val first = sampleExpense(401, 1800, "南园面包店")
+        val next = sampleExpense(402, 1800, "南园面包店", baseTime - 45_000)
+        for (orders in listOf(listOf(first, next), listOf(next, first))) {
+            for (amount in listOf(1800L, 500L)) {
+                assertNull(RefundOffsetEngine.findBestOriginalExpense(amount, "退回-南园面包店", baseTime, orders))
+            }
+        }
+    }
+
+    @Test
+    fun exactPaymentWinsOverPartialCandidateAndUniquePartialStillMatches() {
+        val large = sampleExpense(501, 2600, "东湖食堂", baseTime - 12_000)
+        val original = sampleExpense(502, 1500, "东湖食堂")
+        assertEquals(502L, RefundOffsetEngine.findBestOriginalExpense(
+            1500, "退回-东湖食堂", baseTime, listOf(large, original)
+        )?.id)
+        assertEquals(501L, RefundOffsetEngine.findBestOriginalExpense(
+            900, "退款-东湖食堂", baseTime, listOf(large)
+        )?.id)
+    }
+
+    @Test
+    fun pendingOrUnpostedOriginalMustNotBeCancelled() {
+        val expense = sampleExpense(600, 1800, "青松书店")
+        for (candidate in listOf(expense.copy(status = RecordStatus.PENDING), expense.copy(affectsBalance = false))) {
+            assertNull(RefundOffsetEngine.findBestOriginalExpense(1800, "退款-青松书店", baseTime, listOf(candidate)))
+        }
+    }
+
+    @Test
+    fun explicitBranchCannotBeOffsetAgainstAnotherBranch() {
+        val other = sampleExpense(601, 1800, "青松书店（北门店）")
+        assertNull(RefundOffsetEngine.findBestOriginalExpense(
+            1800, "退回-青松书店（南门店）", baseTime, listOf(other)
+        ))
     }
 }
